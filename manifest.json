@@ -18,7 +18,14 @@
       "https://generativelanguage.googleapis.com",
       "https://*.openai.azure.com"
     ],
-    "devAllowedDomains": ["http://localhost", "http://127.0.0.1"],
+    "devAllowedDomains": [
+      "http://localhost",
+      "http://localhost:3000",
+      "http://localhost:8000",
+      "http://localhost:8080",
+      "http://localhost:11434",
+      "http://localhost:1234"
+    ],
     "reasoning": "Send the prompt and configured API key to the selected OpenAI-compatible endpoint and stream the OpenUI response."
   }
 }

@@ -19,7 +19,7 @@ export function completionUrl(baseUrl: string): string {
   } catch {
     throw new Error("Enter a valid endpoint base URL.");
   }
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const local = url.hostname === "localhost";
   if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
       url.username || url.password || url.search || url.hash) {
     throw new Error("Use an HTTPS base URL or an HTTP localhost URL without credentials, query, or fragment.");

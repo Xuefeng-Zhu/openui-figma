@@ -16,12 +16,12 @@ export async function streamProgram(
   let failure: string | undefined;
   send({ type: "stream-start", id, theme });
 
-  function flush() {
+  function flush(publish: boolean) {
     timer = undefined;
     if (!pending) return;
     try {
       const { root } = parser.push(pending);
-      if (root) send({ type: "stream-preview", id, root });
+      if (publish && root) send({ type: "stream-preview", id, root });
     } catch (error) {
       failure = error instanceof Error ? error.message : "Could not parse the streamed program.";
       controller.abort();
@@ -34,12 +34,13 @@ export async function streamProgram(
       if (controller.signal.aborted) break;
       source += chunk;
       pending += chunk;
-      timer ??= setTimeout(flush, 80);
+      timer ??= setTimeout(() => flush(true), 80);
     }
   } catch (error) {
     if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "The stream failed.";
   } finally {
     clearTimeout(timer);
+    if (!failure) flush(false);
   }
   const outcome = failure ? "failed" : controller.signal.aborted ? "cancelled" : "complete";
   send({ type: "stream-end", id, source, outcome });

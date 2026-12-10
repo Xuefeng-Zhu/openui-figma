@@ -47,6 +47,7 @@ const exampleButtons = recordings.map((recording) => {
 let active: AbortController | undefined;
 let sequence = 0;
 let rendering = false;
+let finalizing = false;
 let terminalSequence = 0;
 let history: ChatMessage[] = [];
 const conversations = new Map<string, ChatMessage[]>();
@@ -61,7 +62,7 @@ function status(text: string, error = false) {
 }
 
 function updateControls() {
-  generate.disabled = submit.disabled = !!active || rendering;
+  generate.disabled = submit.disabled = !!active || finalizing || rendering;
   cancel.disabled = !active || active.signal.aborted;
   for (const button of [...exampleButtons, newPage, atSelection, clear, detach]) {
     button.disabled = generate.disabled;
@@ -90,7 +91,7 @@ field("settings").addEventListener("submit", (event) => {
 });
 
 async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterable<string>) {
-  if (active || rendering) return;
+  if (active || finalizing || rendering) return;
   const controller = new AbortController();
   active = controller;
   const id = ++sequence;
@@ -106,6 +107,7 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
     status("Finishing render…");
   }
   active = undefined;
+  finalizing = true;
   updateControls();
   return !result.error && !controller.signal.aborted ? result.source : undefined;
 }
@@ -120,7 +122,7 @@ async function submitTurn(content: string, previous: ChatMessage[]) {
 }
 
 function continueChat(action: AssistantAction) {
-  if (active || rendering) {
+  if (active || finalizing || rendering) {
     status("Wait for the current render before continuing the chat.");
     return;
   }
@@ -145,7 +147,7 @@ cancel.addEventListener("click", () => {
 });
 
 function render(placement: RenderPlacement) {
-  if (active || rendering) return;
+  if (active || finalizing || rendering) return;
   rendering = true;
   history = [];
   updateControls();
@@ -154,7 +156,7 @@ function render(placement: RenderPlacement) {
 }
 
 function canvasCommand(command: "clear" | "detach") {
-  if (active || rendering) return;
+  if (active || finalizing || rendering) return;
   rendering = true;
   updateControls();
   send({ type: "canvas-command", command });
@@ -179,6 +181,9 @@ window.addEventListener("message", (event) => {
     showState(message);
   } else if (message?.type === "to-assistant") {
     continueChat(message.action);
+  } else if (message?.type === "stream-finished" && message.id === sequence) {
+    finalizing = false;
+    updateControls();
   } else if (message?.type === "status") {
     if (message.id !== undefined) {
       if (message.id !== sequence || terminalSequence === sequence) return;

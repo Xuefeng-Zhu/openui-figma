@@ -44,6 +44,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(manifest.editorType).toEqual(["figma"]);
     expect(manifest.main).toBe("dist/code.js");
     expect(manifest.ui).toBe("dist/ui.html");
+    expect(manifest.networkAccess.allowedDomains).toContain("https://api.openai.com");
+    expect(manifest.networkAccess.devAllowedDomains).toContain("http://localhost:11434");
     const code = readFileSync(join(output, basename(manifest.main)), "utf8");
     const html = readFileSync(join(output, basename(manifest.ui)), "utf8");
     const source = /<textarea id="program"[^>]*>([\s\S]+?)<\/textarea>/.exec(html)?.[1];
@@ -143,11 +145,15 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(stack.children).toEqual([fixed, later]);
     expect(serialize([canvas])).toContain("Arrived");
     expect(figma.stats.created).toBe(created);
+    expect(posted.at(-1)).toEqual({ type: "stream-finished", id: 2 });
 
     if (!startChat) throw new Error("The iframe didn't register the chat handler");
     fields.prompt.value = "Design a status screen";
     startChat({ preventDefault() {} });
-    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", outcome: "complete" }));
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 1, outcome: "complete" }));
+    expect(fields.generate.disabled).toBe(true);
+    receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 1 } } });
+    expect(fields.generate.disabled).toBe(false);
     receive({ source: parent, data: { pluginMessage: {
       type: "to-assistant", action: { source: generated, text: "Add detail", context: { section: "status" } },
     } } });

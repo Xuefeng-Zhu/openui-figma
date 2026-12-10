@@ -267,11 +267,15 @@ figma.ui.onmessage = (message: unknown) => {
         if (!stream || stream.id !== message.id) break;
         const { page, theme, showedPreview } = stream;
         stream = undefined;
-        if (message.source.trim()) {
-          await renderSource(page, message.source, theme, { id: message.id, showedPreview });
-        } else {
-          publishState();
-          if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);
+        try {
+          if (message.source.trim()) {
+            await renderSource(page, message.source, theme, { id: message.id, showedPreview });
+          } else {
+            publishState();
+            if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);
+          }
+        } finally {
+          post({ type: "stream-finished", id: message.id });
         }
         break;
       }

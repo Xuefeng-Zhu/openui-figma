@@ -46,6 +46,7 @@ export type PanelMessage =
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
+  | { type: "stream-finished"; id: number }
   | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[] }
   | { type: "to-assistant"; action: AssistantAction }
   | { type: "settings"; settings: EndpointSettings; saved: boolean }
