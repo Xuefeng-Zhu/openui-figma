@@ -22,10 +22,14 @@ export async function streamProgram(
     timer = undefined;
     if (!pending) return;
     try {
-      const { root } = parser.push(pending);
-      if (publish && root) send({ type: "stream-preview", id, root });
+      const { root, errors } = parser.push(pending);
+      if (publish) send({ type: "stream-preview", id, root, diagnostics: errors });
     } catch (error) {
       failure = error instanceof Error ? error.message : "Could not parse the streamed program.";
+      send({ type: "stream-preview", id, root: null, diagnostics: [{
+        source: "parser", code: "parse-exception", message: failure,
+        hint: "Check the syntax near the end of the response.",
+      }] });
       controller.abort();
     }
     pending = "";

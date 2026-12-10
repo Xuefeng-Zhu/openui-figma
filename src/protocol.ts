@@ -1,4 +1,4 @@
-import type { ElementNode } from "@openuidev/lang-core";
+import type { ElementNode, OpenUIError } from "@openuidev/lang-core";
 import type { FigmaLibrarySpec } from "./figma-library";
 import type { Theme } from "./renderer/view";
 
@@ -43,11 +43,12 @@ export type PanelMessage =
   | { type: "render"; source: string; theme: Theme; placement?: RenderPlacement }
   | { type: "canvas-command"; command: "clear" | "detach" }
   | { type: "stream-start"; id: number; theme: Theme }
-  | { type: "stream-preview"; id: number; root: ElementNode }
+  | { type: "stream-preview"; id: number; root: ElementNode | null; diagnostics?: OpenUIError[] }
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
   | { type: "library"; spec: FigmaLibrarySpec }
+  | { type: "diagnostics"; errors: OpenUIError[] }
   | { type: "stream-finished"; id: number }
   | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[] }
   | { type: "to-assistant"; action: AssistantAction }
@@ -80,10 +81,11 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
       return "command" in value && (value.command === "clear" || value.command === "detach");
     case "stream-start": return hasId && hasTheme;
     case "stream-preview":
-      return hasId && "root" in value && typeof value.root === "object" && value.root !== null &&
+      return hasId && (!("diagnostics" in value) || Array.isArray(value.diagnostics)) &&
+      "root" in value && (value.root === null || (typeof value.root === "object" &&
         "type" in value.root && value.root.type === "element" &&
         "typeName" in value.root && typeof value.root.typeName === "string" &&
-        "props" in value.root && typeof value.root.props === "object" && value.root.props !== null;
+        "props" in value.root && typeof value.root.props === "object" && value.root.props !== null));
     case "stream-end":
       return hasId && hasSource && "outcome" in value &&
         (value.outcome === "complete" || value.outcome === "cancelled" || value.outcome === "failed");

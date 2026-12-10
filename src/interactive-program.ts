@@ -42,6 +42,7 @@ export class InteractiveProgram {
     this.runtime.render(this.source, false);
     this.runtime.commit();
     const { tree: { root }, view } = this.runtime.render(this.source, false);
+    this.runtime.commit();
     const display = root && prepareInteractions(root, view);
     this.edits = display?.edits ?? new Map();
     return {

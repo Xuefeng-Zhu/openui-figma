@@ -20,6 +20,7 @@ const baseUrl = field<HTMLInputElement>("base-url");
 const model = field<HTMLInputElement>("model");
 const apiKey = field<HTMLInputElement>("api-key");
 const output = field<HTMLElement>("status");
+const diagnostics = field<HTMLUListElement>("diagnostics");
 const settingsStatus = field<HTMLElement>("settings-status");
 const generate = field<HTMLButtonElement>("generate");
 const submit = field<HTMLButtonElement>("submit");
@@ -182,6 +183,20 @@ window.addEventListener("message", (event) => {
   } else if (message?.type === "settings") {
     fillSettings(message.settings);
     if (message.saved) settingsStatus.textContent = "Settings saved.";
+  } else if (message?.type === "diagnostics") {
+    diagnostics.hidden = !message.errors.length;
+    diagnostics.replaceChildren(...message.errors.map((error) => {
+      const item = document.createElement("li");
+      const code = document.createElement("strong");
+      code.textContent = error.statementId ? `${error.code} · ${error.statementId}` : error.code;
+      item.append(code, document.createTextNode(` ${error.message}`));
+      if (error.hint) {
+        const hint = document.createElement("div");
+        hint.textContent = error.hint;
+        item.append(hint);
+      }
+      return item;
+    }));
   } else if (message?.type === "canvas-state") {
     showState(message);
   } else if (message?.type === "to-assistant") {

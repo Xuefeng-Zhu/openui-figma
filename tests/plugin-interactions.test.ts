@@ -271,3 +271,23 @@ submit = Button("Record", Action([@RecordResult(42)]))`;
     formState: { scoreForm: { note: { componentType: "input", value: "updated" } } },
   }));
 });
+
+test("the panel receives diagnostic codes, statement IDs and hints during previews and after finalization", async () => {
+  const { send, events, canvas } = await plugin();
+  const source = 'root = Stack([valid, wrong])\nvalid = TextContent("Retained")\nwrong = BadWidget()';
+  const parser = createProgramStream();
+  await send({ type: "stream-start", id: 5, theme: "light" });
+  const { root, errors } = parser.push(source + "\n");
+  await send({ type: "stream-preview", id: 5, root, diagnostics: errors });
+  const diagnostic = expect.objectContaining({
+    code: "unknown-component", statementId: "wrong", hint: expect.any(String),
+  });
+  const latest = () => events.filter((message) => message.type === "diagnostics").at(-1)?.errors;
+  expect(latest()).toContainEqual(diagnostic);
+  const retained = layer(canvas(), "valid");
+  await send({ type: "stream-end", id: 5, source, outcome: "complete" });
+  expect(latest()).toContainEqual(diagnostic);
+  expect(layer(canvas(), "valid")).toBe(retained);
+  await send({ type: "render", theme: "light", source: 'root = Stack([valid])\nvalid = TextContent("Retained")' });
+  expect(latest()).toEqual([]);
+});

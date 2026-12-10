@@ -1,5 +1,5 @@
 import {
-  createParser, createStore, createStreamingParser, evaluate, evaluateRoot,
+  createParser, createStore, createStreamingParser, enrichErrors, evaluate, evaluateRoot,
   type EvaluationContext, type OpenUIError, type ParseResult,
 } from "@openuidev/lang-core";
 import { defaultLibrarySpec } from "./default-library";
@@ -37,7 +37,7 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors: 
 }
 
 function snapshot(result: ParseResult, library: PreviewLibrary) {
-  const errors: OpenUIError[] = [];
+  const errors = enrichErrors(result.meta.errors, library.toJSONSchema(), Object.keys(library.components));
   const root = evaluateSnapshot(result, library, errors);
   return { root, result, errors };
 }

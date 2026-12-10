@@ -1,4 +1,4 @@
-import { BuiltinActionType, type ActionEvent } from "@openuidev/lang-core";
+import { BuiltinActionType, type ActionEvent, type OpenUIError } from "@openuidev/lang-core";
 import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canvas-commands";
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
@@ -13,12 +13,13 @@ interface Surface {
   program?: InteractiveProgram;
   view?: ReturnType<InteractiveProgram["render"]>;
   queued?: boolean;
+  rejectedDiagnostics?: OpenUIError[];
 }
 
 const api: FigmaAPI = figma;
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
-let stream: { id: number; page: NativePage; theme: Theme; showedPreview: boolean } | undefined;
+let stream: { id: number; page: NativePage; theme: Theme; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
 let pending = Promise.resolve();
 let nextSession = 0;
 let selectionPage = figma.currentPage.id;
@@ -52,6 +53,7 @@ function publishState() {
   const id = figma.currentPage.id;
   const surface = pages.get(id);
   const view = stream?.page.id === id ? undefined : surface?.view;
+  post({ type: "diagnostics", errors: stream?.page.id === id ? stream.diagnostics : surface?.rejectedDiagnostics ?? surface?.view?.errors ?? [] });
   post({
     type: "canvas-state", session: view ? surface?.program?.id ?? null : null,
     fields: view?.fields ?? [], state: view?.state ?? {},
@@ -77,9 +79,9 @@ function handleAction(source: string, event: ActionEvent) {
 
 async function redraw(page: NativePage, surface: Surface, program: InteractiveProgram) {
   if (surface.program !== program || stream?.page.id === page.id || page.removed) return;
-  const previousError = surface.view?.errors[0]?.message;
   const view = program.render();
   await surface.renderer.render(view.root, { theme: surface.theme, actions: view.actions });
+  const previousError = surface.view?.errors[0]?.message;
   surface.view = view;
   if (page.id === figma.currentPage.id) {
     const error = view.errors[0]?.message;
@@ -123,6 +125,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
       if (existing?.program) await redraw(page, existing, existing.program);
       else await existing?.renderer.render(null);
     }
+    surfaceFor(page).rejectedDiagnostics = view.errors;
     if (page.id === figma.currentPage.id) publishState();
     report(detail || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
     return;
@@ -157,6 +160,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   surface.program?.dispose();
   surface.program = program;
   surface.theme = theme;
+  surface.rejectedDiagnostics = undefined;
   surface.view = view;
   if (figma.currentPage.id === page.id) {
     if (canvas) api.viewport.scrollAndZoomIntoView([canvas]);
@@ -259,12 +263,15 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "stream-start":
-        stream = { id: message.id, page: figma.currentPage, theme: message.theme, showedPreview: false };
+        stream = { id: message.id, page: figma.currentPage, theme: message.theme, showedPreview: false, diagnostics: [] };
         publishState();
         break;
       case "stream-preview": {
         if (!stream || stream.id !== message.id) break;
         const { page, theme } = stream;
+        stream.diagnostics = message.diagnostics ?? [];
+        if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: stream.diagnostics });
+        if (!message.root) break;
         const canvas = await surfaceFor(page).renderer.render(message.root, { theme, streaming: true });
         if (canvas) canvas.setPluginData(canvasKey, "1");
         if (canvas && !stream.showedPreview && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
