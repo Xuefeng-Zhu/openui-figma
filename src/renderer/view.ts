@@ -1,6 +1,7 @@
 import type { ElementNode } from "@openuidev/lang-core";
 
 export const statementKey = "statementId";
+export const descriptionKey = "openuiDescription";
 export type Theme = "light" | "dark";
 
 function color(hex: string): RGB {
@@ -62,6 +63,7 @@ export interface FrameStyle {
 interface Layer {
   key: string;
   name: string;
+  description?: string;
 }
 
 export type Activation = () => void | Promise<void>;
@@ -119,12 +121,35 @@ interface VectorLayer extends Mark {
 
 export type View = FrameLayer | TextLayer | RectLayer | EllipseLayer | VectorLayer;
 
+function shortText(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  const characters = Array.from(value.trim().replace(/\s+/g, " "));
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : characters.join("");
+}
+
+function luminance({ r, g, b }: RGB): number {
+  const linear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+export function legibleText(layer: TextLayer, background: RGB): TextLayer {
+  const bg = luminance(background);
+  const fg = luminance(layer.color);
+  const contrast = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+  const size = Number.isFinite(layer.size) ? Math.max(12, layer.size) : 14;
+  if (contrast >= 4.5) return size === layer.size ? layer : { ...layer, size };
+  const channel = (bg + 0.05) / 0.05 >= 1.05 / (bg + 0.05) ? 0 : 1;
+  return { ...layer, size, color: { r: channel, g: channel, b: channel } };
+}
+
 export function frame(key: string, children: View[], style: FrameStyle = {}, name = key): FrameLayer {
   return { kind: "frame", key, name, style, children };
 }
 
-export function label(key: string, text: string, color: RGB, options: Partial<Omit<TextLayer, keyof Layer | "kind" | "text" | "color">> = {}): TextLayer {
-  return { kind: "text", key, name: key, text, color, size: 14, ...options };
+export function label(key: string, text: string, color: RGB, options: Partial<Omit<TextLayer, "key" | "kind" | "text" | "color">> = {}): TextLayer {
+  const excerpt = shortText(text, 56);
+  const name = excerpt && excerpt !== key ? `${key} · ${excerpt}` : key;
+  return { kind: "text", key, name, description: shortText(text, 180), text, color, size: 14, ...options };
 }
 
 export function rect(key: string, width: number, height: number, fill: RGB, radius = 0, x?: number, y?: number): RectLayer {
@@ -132,7 +157,12 @@ export function rect(key: string, width: number, height: number, fill: RGB, radi
 }
 
 export function nativeImage(key: string, src: string, alt: string, width: number, height: number, palette: Palette): RectLayer {
-  return { ...rect(key, width, height, palette.muted, 9), image: { src, alt } };
+  return {
+    ...rect(key, width, height, palette.muted, 9),
+    name: alt ? `Image · ${shortText(alt, 56)}` : "Image",
+    description: shortText(alt, 180),
+    image: { src, alt },
+  };
 }
 
 export function ellipse(key: string, width: number, height: number, fill: RGB, x?: number, y?: number, arc?: ArcData): EllipseLayer {
@@ -146,8 +176,15 @@ export function vector(key: string, path: string, stroke?: RGB, fill?: RGB, stro
 export function elementFrame(key: string, element: ElementNode, children: View[], style: FrameStyle): FrameLayer {
   const id = element.statementId ?? element.componentId;
   const type = element.typeName;
+  const props = element.props;
+  const title = [props.label, props.title, props.heading, props.alt, props.trigger, props.name, props.text]
+    .map((value) => shortText(value, 56)).find(Boolean);
+  const name = [type, id, title && (type === "IconButton" || type === "Button" || type.endsWith("Item")) ? title : undefined]
+    .filter(Boolean).join(" · ");
+  const description = [title || type, shortText(props.description ?? props.hint, 120)].filter(Boolean).join(". ");
   return {
-    ...frame(key, children, style, id ? `${type} · ${id}` : type),
+    ...frame(key, children, style, name),
+    description,
     statementId: element.statementId ?? element.componentId?.split(".")[0],
   };
 }

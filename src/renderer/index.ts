@@ -56,7 +56,10 @@ export class FigmaRenderer {
         });
       }
       const views = children.length ? [
-        frame("canvas", children, { fill: palette.canvas, padding: 24, radius: 16 }, "OpenUI"),
+        {
+          ...frame("canvas", children, { fill: palette.canvas, padding: 24, radius: 16 }, "OpenUI"),
+          description: "Generated OpenUI canvas",
+        },
       ] : [];
       this.activations.clear();
       this.layers = reconcile(this.api, this.page, this.layers, views, this.activations);

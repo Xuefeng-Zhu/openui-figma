@@ -68,3 +68,33 @@ test("editable chart marks and slider tracks stay finite across large numeric ra
   expect(native).toContain('RECTANGLE "Bar 2.2"');
   expect(native).not.toMatch(/NaN|Infinity/);
 });
+
+test("native layers describe their content and keep text readable with low-contrast overrides", async () => {
+  const figma = new FigmaMock();
+  const renderer = new FigmaRenderer(figma);
+  const { root } = evaluateProgram(`
+    root = Stack([action, hero, chart])
+    action = Button("Book a tour")
+    hero = Image("Pine trees on a mountain path")
+    chart = BarChart(["May"], [Series("Tours", [12])])
+  `);
+  await renderer.render(root, {
+    tokens: { canvas: "#222222", surface: "#222222", text: "#222222", secondary: "#222222", onAccent: "#222222", accent: "#222222" },
+  });
+  type Node = typeof figma.currentPage.children[number];
+  function descendants(nodes: readonly Node[]): Node[] {
+    return nodes.flatMap((node) => [node, ...(node.type === "FRAME" ? descendants(node.children) : [])]);
+  }
+  const nodes = descendants(figma.currentPage.children);
+  const action = nodes.find((node) => node.name === "Button · action · Book a tour");
+  expect(action?.getPluginData("openuiDescription")).toBe("Book a tour");
+  const image = nodes.find((node) => node.type === "RECTANGLE" && node.name === "Image · Pine trees on a mountain path");
+  expect(image?.getPluginData("openuiDescription")).toBe("Pine trees on a mountain path");
+  expect(image?.getPluginData("imageAlt")).toBe("Pine trees on a mountain path");
+  const labels = nodes.filter((node) => node.type === "TEXT");
+  expect(labels.map((node) => node.characters)).toContain("May");
+  for (const node of labels) {
+    expect(node.fontSize).toBeGreaterThanOrEqual(12);
+    expect(node.fills).toEqual([{ type: "SOLID", color: { r: 1, g: 1, b: 1 } }]);
+  }
+});

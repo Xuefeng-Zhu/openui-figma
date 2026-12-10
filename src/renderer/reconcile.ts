@@ -1,5 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
-import { solid, statementKey, type Activation, type FrameLayer, type View } from "./view";
+import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
 interface Mounted {
@@ -92,6 +92,7 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
   const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
   if (mounted.signature === signature) return;
   node.name = view.name;
+  node.setPluginData(descriptionKey, view.description ?? "");
   if (node.type === "FRAME" && view.kind === "frame") {
     node.setPluginData(statementKey, view.statementId ?? "");
     styleFrame(node, view);
@@ -152,6 +153,7 @@ export function reconcile(
   previous: Map<string, Mounted>,
   views: View[],
   actions?: Map<string, Activation>,
+  background?: RGB,
 ): Map<string, Mounted> {
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
@@ -180,10 +182,10 @@ export function reconcile(
     if (parent.children[start + index]?.id !== mounted.node.id) {
       parent.insertChild(start + index, mounted.node);
     }
-    applyStyle(api, mounted, view);
+    applyStyle(api, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
     if (mounted.node.type === "FRAME" && view.kind === "frame") {
       if (view.activate) actions?.set(mounted.node.id, view.activate);
-      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions);
+      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions, view.style.fill ?? background);
     }
     next.set(key, mounted);
   });
