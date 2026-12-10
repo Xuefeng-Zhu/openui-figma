@@ -1,4 +1,4 @@
-import { ACTION_STEPS, builtInValidators, validate, type ActionPlan, type ParsedRule } from "@openuidev/lang-core";
+import { ACTION_STEPS, validate, type ActionPlan, type ParsedRule } from "@openuidev/lang-core";
 
 export interface FormValidation {
   edited: Set<string>;
@@ -12,12 +12,26 @@ export function isSubmission(variant: unknown, action?: ActionPlan): boolean {
       (step.type === ACTION_STEPS.Run && step.refType === "mutation")));
 }
 
+function hasUrlHost(value: string): boolean {
+  if (typeof URL === "function") {
+    try {
+      return !!new URL(value).host;
+    } catch {
+      return false;
+    }
+  }
+  // The Figma main sandbox may omit URL. Read the authority directly for the spec's host check.
+  const authority = /^[a-z][a-z\d+.-]*:\/\/([^/?#]+)/i.exec(value.trim())?.[1];
+  if (!authority) return false;
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  return /^(?:\[[\da-f:.]+\]|[^:\s[\]\\]+)(?::\d+)?$/i.test(host);
+}
+
 export function fieldError(value: unknown, rules: ParsedRule[]) {
   return validate(value, rules, {
     url(value) {
-      const error = builtInValidators.url(value);
-      if (error) return error;
-      if (typeof value === "string" && value && !new URL(value).host) return "Please enter a valid URL";
+      if (value == null || value === "" || (typeof value === "object" && !Object.keys(value).length)) return;
+      return typeof value === "string" && hasUrlHost(value) ? undefined : "Please enter a valid URL";
     },
   });
 }

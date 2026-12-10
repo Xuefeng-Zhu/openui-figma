@@ -224,6 +224,19 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       ]),
     }));
 
+    await ui.onmessage({
+      type: "render",
+      source: 'root = Stack([Input("site", null, null, {url: true})])',
+      theme: "light",
+    });
+    const fieldState = () => posted.filter((message) => message.type === "canvas-state").at(-1)!;
+    const { session, fields: [site] } = fieldState();
+    await ui.onmessage({ type: "edit-field", session, field: site.id, value: "https://example.com:443/path" });
+    expect(fieldState().fields[0]).toMatchObject({ value: "https://example.com:443/path" });
+    expect(fieldState().fields[0].error).toBeUndefined();
+    await ui.onmessage({ type: "edit-field", session, field: site.id, value: "mailto:someone@example.com" });
+    expect(fieldState().fields[0].error).toBe("Please enter a valid URL");
+
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
