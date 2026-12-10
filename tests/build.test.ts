@@ -133,11 +133,12 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     await ui.onmessage({ type: "stream-preview", id: 2, root: stream.push(first).root });
     const [stack] = canvas.children;
     if (stack.type !== "FRAME") throw new Error("Expected a stream root frame");
-    const [fixed, later] = stack.children;
+    const [fixed] = stack.children;
     const last = 'later = TextContent("Arrived")';
     await ui.onmessage({ type: "stream-preview", id: 1, root: stream.push(last).root });
-    expect(later.name).toBe("Pending · later");
+    expect(stack.children).toEqual([fixed]);
     await ui.onmessage({ type: "stream-preview", id: 2, root: stream.end().root });
+    const [, later] = stack.children;
     const created = figma.stats.created;
     await ui.onmessage({ type: "stream-end", id: 2, source: first + last, outcome: "complete" });
     expect(figma.currentPage.children).toEqual([canvas]);
