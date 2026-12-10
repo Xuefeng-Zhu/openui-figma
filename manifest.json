@@ -1,0 +1,10 @@
+{
+  "name": "OpenUI Figma",
+  "id": "1513361549067310042",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}
