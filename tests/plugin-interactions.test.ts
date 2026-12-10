@@ -1,4 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
+import type { FigmaLibrary } from "../src/figma-library";
+import { createProgramStream } from "../src/language";
 import { FigmaMock, type MockFrame } from "../src/figma-mock";
 import type { PanelMessage, PluginMessage } from "../src/protocol";
 import { recordings } from "../src/ui/recordings";
@@ -16,7 +18,7 @@ function layer(canvas: MockFrame, statement: string): MockFrame {
   throw new Error(`No layer for ${statement}`);
 }
 
-async function plugin() {
+async function plugin(configure?: (library: FigmaLibrary) => void) {
   vi.resetModules();
   const figma = new FigmaMock();
   const events: PluginMessage[] = [];
@@ -25,6 +27,7 @@ async function plugin() {
   };
   vi.stubGlobal("figma", Object.assign(figma, { ui, showUI() {} }));
   vi.stubGlobal("__html__", "");
+  if (configure) configure((await import("../src/plugin-config")).pluginLibrary);
   await import("../src/main");
   const send = (message: PanelMessage) => ui.onmessage!(message);
   function canvas() {
@@ -207,4 +210,37 @@ test("recognizes a Phase 1 canvas by its root statement without treating unrelat
   expect(figma.currentPage.children).toEqual([unrelated, legacy]);
   await send({ type: "canvas-command", command: "clear" });
   expect(figma.currentPage.children).toEqual([unrelated, legacy]);
+});
+
+test("registered components parse during streaming and build retained native layers", async () => {
+  const { send, events, canvas } = await plugin((library) => library.registerComponent("Stamp", {
+    signature: "Stamp(title: string, children: Component[])",
+    description: "A titled block for release notes.",
+    schema: {
+      type: "object",
+      properties: { title: { type: "string" }, children: { type: "array", items: {} } },
+      required: ["title", "children"],
+    },
+    builder: ({ render, caption, slot, palette }) =>
+      render([...caption("title", { bold: true }), ...slot("children")], { fill: palette.raised }),
+  }));
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  expect(spec.components.Stamp.description).toBe("A titled block for release notes.");
+  expect(spec.schema.$defs?.Stamp.required).toEqual(["title", "children"]);
+
+  const source = 'root = Stack([stamp])\nstamp = Stamp("Release", [Stamp("Nested", [TextContent("Details")])])';
+  const parser = createProgramStream(spec);
+  await send({ type: "stream-start", id: 12, theme: "light" });
+  await send({ type: "stream-preview", id: 12, root: parser.push(source).root! });
+  const stamp = layer(canvas(), "stamp");
+  const nested = stamp.children[1];
+  expect(nested.type).toBe("FRAME");
+  expect(serialize([stamp])).toContain("Details");
+
+  await send({ type: "stream-end", id: 12, source, outcome: "complete" });
+  expect(layer(canvas(), "stamp")).toBe(stamp);
+  expect(stamp.children[1]).toBe(nested);
+  expect(stamp.children[0]).toMatchObject({ type: "TEXT", characters: "Release" });
+  expect(events).toContainEqual(expect.objectContaining({ type: "status", error: false, id: 12 }));
 });

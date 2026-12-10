@@ -1,7 +1,7 @@
 import { createLibrary, defineAction, defineComponent, markReactive, type LibraryJSONSchema } from "@openuidev/lang-core";
 import { any, object } from "zod/v4";
 
-interface LibraryDescription {
+export interface LibraryDescription {
   root?: string;
   schema: LibraryJSONSchema;
   components: Record<string, { signature: string; description: string }>;

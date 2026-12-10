@@ -1,7 +1,6 @@
-import { libraryFromDescription } from "../library";
-import { components, root, schema } from "./spec.json";
+import type { LibrarySpec } from "@openuidev/lang-core";
+import type { LibraryDescription } from "../library";
+import { componentGroups, components, root, schema } from "./spec.json";
 
-// Static preview reads the current value of input bindings for display on the canvas.
-export const defaultLibrary = libraryFromDescription({ components, root, schema }, false);
-export const interactiveLibrary = libraryFromDescription({ components, root, schema });
+export const defaultLibrarySpec: LibrarySpec & LibraryDescription = { componentGroups, components, root, schema };
 export type DefaultComponent = keyof typeof components;

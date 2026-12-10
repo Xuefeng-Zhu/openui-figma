@@ -1,6 +1,6 @@
 import type { ActionEvent, OpenUIError } from "@openuidev/lang-core";
 import { createRendererRuntime, type ToolProviderInput } from "@openuidev/lang-core/runtime";
-import { interactiveLibrary } from "./default-library";
+import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
 import type { FieldValue } from "./protocol";
 
@@ -17,9 +17,12 @@ export class InteractiveProgram {
   private errors: OpenUIError[] = [];
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
 
-  constructor(readonly id: number, readonly source: string, onAction: (event: ActionEvent) => void) {
+  constructor(
+    readonly id: number, readonly source: string, onAction: (event: ActionEvent) => void,
+    library = new FigmaLibrary(),
+  ) {
     this.runtime = createRendererRuntime({
-      library: interactiveLibrary,
+      library: library.toRuntimeLibrary(),
       toolProvider: () => localTools,
       callbacks: () => ({ onAction, onError: (errors) => { this.errors = errors; } }),
     });

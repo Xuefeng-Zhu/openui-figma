@@ -1,4 +1,5 @@
 import type { ElementNode } from "@openuidev/lang-core";
+import type { FigmaLibrarySpec } from "./figma-library";
 import type { Theme } from "./renderer/view";
 
 export interface EndpointSettings {
@@ -46,6 +47,7 @@ export type PanelMessage =
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
+  | { type: "library"; spec: FigmaLibrarySpec }
   | { type: "stream-finished"; id: number }
   | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[] }
   | { type: "to-assistant"; action: AssistantAction }

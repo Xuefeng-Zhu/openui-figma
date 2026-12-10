@@ -1,4 +1,5 @@
 import { isElementNode, type ElementNode } from "@openuidev/lang-core";
+import type { FigmaLibrary } from "../figma-library";
 import type { DefaultComponent } from "../default-library";
 import { chartView } from "./charts";
 import { clamp, elements, list, number, record, text } from "./values";
@@ -89,6 +90,7 @@ const icons: Readonly<Record<string, string>> = {
 function componentBuilder(
   element: ElementNode, key: string, palette: Palette, state: ItemState,
   actions?: ReadonlyMap<ElementNode, Activation>,
+  library?: FigmaLibrary,
 ) {
   const { props, typeName } = element;
   function render(children: View[], style: FrameStyle = {}) {
@@ -106,7 +108,7 @@ function componentBuilder(
     function visit(value: unknown, path: string) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
-        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), actions));
+        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), actions, library));
       } else if (Array.isArray(value)) {
         value.forEach((item, index) => visit(item, `${path}.${index}`));
       } else {
@@ -127,7 +129,7 @@ function componentBuilder(
 }
 
 type UI = ReturnType<typeof componentBuilder>;
-type Builder = (ui: UI) => View;
+export type ComponentBuilder = (context: UI) => View;
 
 const header = ({ render, caption, palette: p }: UI) => render([
   ...caption("title", { bold: true, size: 21, width: 290 }),
@@ -144,7 +146,7 @@ const callout = ({ render, name, caption, props, palette: p }: UI) => {
   ], { ...panel(p, p.raised), ...row, visible: props.visible !== false });
 };
 
-const chart: Builder = ({ render, element, palette, slot }) => render(
+const chart: ComponentBuilder = ({ render, element, palette, slot }) => render(
   chartView(element, palette, [...slot("series", () => ({ legend: true })), ...slot("datasets", () => ({ legend: true }))]),
   { ...panel(palette), gap: 8 },
 );
@@ -158,13 +160,13 @@ function cell(key: string, value: unknown, width: number, p: Palette, heading = 
   });
 }
 
-const table: Builder = ({ render, props, slot, palette: p }) => {
+const table: ComponentBuilder = ({ render, props, slot, palette: p }) => {
   const columns = elements(props.columns);
   const rows = columns.reduce((max, col) => Math.max(max, list(col.props.data).length), 0);
   return render(slot("columns", () => ({ rows })), { ...panel(p), ...row, align: "MIN", gap: 1, padding: 1 });
 };
 
-const editableTable: Builder = ({ render, props, palette: p }) => {
+const editableTable: ComponentBuilder = ({ render, props, palette: p }) => {
   const columns = list(props.columns).map(record);
   const rows = list(props.data).map(record);
   return render(columns.map((column, i) => {
@@ -271,7 +273,7 @@ function metric({ render, caption, props, palette: p }: UI) {
   ], { gap: 4 });
 }
 
-const builders: Record<DefaultComponent, Builder> = {
+const builders: Record<DefaultComponent, ComponentBuilder> = {
   Stack: ({ render, slot, props }) => render(slot("children"), layout(props)),
   Card: ({ render, slot, props, palette: p }) => render(slot("children"), {
     ...(props.variant === "clear" ? {} : panel(p, props.variant === "sunk" ? p.raised : p.surface)),
@@ -508,8 +510,11 @@ function isDefaultComponent(name: string): name is DefaultComponent {
 export function componentView(
   element: ElementNode, key: string, palette: Palette, state: ItemState = {},
   actions?: ReadonlyMap<ElementNode, Activation>,
+  library?: FigmaLibrary,
 ): View {
-  const ui = componentBuilder(element, key, palette, state, actions);
+  const ui = componentBuilder(element, key, palette, state, actions, library);
+  const custom = library?.builderFor(element.typeName);
+  if (custom) return custom(ui);
   if (isDefaultComponent(element.typeName)) return builders[element.typeName](ui);
   const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
   return ui.render(children);

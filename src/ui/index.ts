@@ -1,3 +1,4 @@
+import type { FigmaLibrarySpec } from "../figma-library";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
 import { recordings } from "./recordings";
@@ -44,6 +45,7 @@ const exampleButtons = recordings.map((recording) => {
   });
   return button;
 });
+let librarySpec: FigmaLibrarySpec | undefined;
 let active: AbortController | undefined;
 let sequence = 0;
 let rendering = false;
@@ -98,7 +100,7 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   status(label);
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
-    tokens(controller.signal), controller, send);
+    tokens(controller.signal), controller, send, librarySpec);
   if (result.source) source.value = result.source;
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
@@ -174,7 +176,9 @@ detach.addEventListener("click", () => canvasCommand("detach"));
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const message = event.data?.pluginMessage as PluginMessage | undefined;
-  if (message?.type === "settings") {
+  if (message?.type === "library") {
+    librarySpec = message.spec;
+  } else if (message?.type === "settings") {
     fillSettings(message.settings);
     if (message.saved) settingsStatus.textContent = "Settings saved.";
   } else if (message?.type === "canvas-state") {

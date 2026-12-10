@@ -2,6 +2,7 @@ import { BuiltinActionType, type ActionEvent } from "@openuidev/lang-core";
 import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canvas-commands";
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
+import { pluginLibrary } from "./plugin-config";
 import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
 import type { Theme } from "./renderer/view";
@@ -41,7 +42,7 @@ function enqueue(task: () => void | Promise<void>, id?: number) {
 function surfaceFor(page: NativePage) {
   let surface = pages.get(page.id);
   if (!surface) {
-    surface = { renderer: new FigmaRenderer(api, page), theme: "light" };
+    surface = { renderer: new FigmaRenderer(api, page, pluginLibrary), theme: "light" };
     pages.set(page.id, surface);
   }
   return surface;
@@ -105,7 +106,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   }
 
   let surface: Surface | undefined;
-  const program = new InteractiveProgram(++nextSession, source, (event) => handleAction(source, event));
+  const program = new InteractiveProgram(++nextSession, source, (event) => handleAction(source, event), pluginLibrary);
   program.mount(() => { if (surface) scheduleUpdate(page, surface, program); });
   const view = program.render();
   const detail = view.errors[0]?.message;
@@ -225,6 +226,7 @@ figma.ui.onmessage = (message: unknown) => {
     switch (message.type) {
       case "get-settings": {
         const saved: unknown = await figma.clientStorage.getAsync(settingsKey);
+        post({ type: "library", spec: pluginLibrary.toSpec() });
         post({ type: "settings", settings: isSettings(saved) ? saved : defaultSettings, saved: false });
         break;
       }
