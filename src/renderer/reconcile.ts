@@ -5,6 +5,7 @@ type Parent = NativeFrame | NativePage;
 interface Mounted {
   node: NativeNode;
   signature?: string;
+  view: View;
   children: Map<string, Mounted>;
 }
 
@@ -62,6 +63,7 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   }
   node.layoutMode = layout;
   node.clipsContent = style.clip ?? false;
+  node.visible = style.visible ?? true;
   node.fills = style.fill ? [solid(style.fill)] : [];
   node.strokes = style.stroke ? [solid(style.stroke)] : [];
   node.cornerRadius = style.radius ?? 0;
@@ -114,6 +116,7 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
     node.fills = view.fill ? [solid(view.fill)] : [];
     node.strokes = view.stroke ? [solid(view.stroke)] : [];
     node.strokeWeight = view.strokeWeight ?? 1;
+    node.opacity = view.opacity ?? 1;
     if (node.type === "VECTOR" && view.kind === "vector") {
       if (node.vectorPaths[0]?.data !== view.path) node.vectorPaths = [{ windingRule: "NONZERO", data: view.path }];
     } else if (node.type === "ELLIPSE" && view.kind === "ellipse") {
@@ -129,6 +132,10 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
         node.setPluginData("imageSource", "");
         node.setPluginData("imageAlt", "");
       }
+    }
+    if (view.position) {
+      node.x = view.position.x;
+      node.y = view.position.y;
     }
     if (view.geometry) {
       const { width, height, x, y } = view.geometry;
@@ -147,9 +154,25 @@ export function reconcile(
   views: View[],
   preserveMissing = false,
 ): Map<string, Mounted> {
-  const next = new Map<string, Mounted>();
   const occurrences = new Map<string, number>();
-  let index = 0;
+  const order = new Map<string, View>();
+  for (const view of views) {
+    const occurrence = occurrences.get(view.key) ?? 0;
+    occurrences.set(view.key, occurrence + 1);
+    order.set(JSON.stringify([view.key, occurrence]), view);
+  }
+
+  const entries = [...order.entries()];
+  if (preserveMissing) {
+    let previousIndex = 0;
+    for (const [key, mounted] of previous) {
+      // A partial definition can make lang-core omit a reference for one or more chunks.
+      if (!order.has(key) && !mounted.node.removed && mounted.view.kind === "frame" && mounted.view.pending) {
+        entries.splice(previousIndex, 0, [key, mounted.view]);
+      }
+      previousIndex++;
+    }
+  }
 
   // Leave unrelated page content in place.
   let start = 0;
@@ -159,33 +182,25 @@ export function reconcile(
     start = existing < 0 ? parent.children.length : existing;
   }
 
-  for (const view of views) {
-    const occurrence = occurrences.get(view.key) ?? 0;
-    occurrences.set(view.key, occurrence + 1);
-    const key = JSON.stringify([view.key, occurrence]);
+  const next = new Map<string, Mounted>();
+  entries.forEach(([key, view], index) => {
     let mounted = previous.get(key);
     if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
       if (mounted && !mounted.node.removed) mounted.node.remove();
-      mounted = { node: create(api, view), children: new Map() };
+      mounted = { node: create(api, view), children: new Map(), view };
     }
     if (parent.children[start + index]?.id !== mounted.node.id) {
       parent.insertChild(start + index, mounted.node);
     }
-    index++;
     applyStyle(api, mounted, view);
     if (mounted.node.type === "FRAME" && view.kind === "frame") {
       mounted.children = reconcile(api, mounted.node, mounted.children, view.children, preserveMissing);
     }
+    mounted.view = view;
     next.set(key, mounted);
-  }
+  });
   for (const [key, mounted] of previous) {
-    if (next.has(key)) continue;
-    if (preserveMissing && !mounted.node.removed && mounted.node.type === "FRAME" &&
-        mounted.node.name.startsWith("Pending · ")) {
-      next.set(key, mounted);
-    } else if (!mounted.node.removed) {
-      mounted.node.remove();
-    }
+    if (!next.has(key) && !mounted.node.removed) mounted.node.remove();
   }
   return next;
 }

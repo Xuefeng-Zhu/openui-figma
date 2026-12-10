@@ -7,20 +7,20 @@ interface LibraryDescription {
   components: Record<string, { signature: string; description: string }>;
 }
 
-export function libraryFromDescription({ root, schema, components }: LibraryDescription) {
+export function libraryFromDescription({ root, schema, components }: LibraryDescription, bindings = true) {
   const nativeLibrary = createLibrary({
     root,
     components: Object.entries(components).map(([name, { signature, description }]) => {
-      const bindings = new Set<string>();
+      const bindable = new Set<string>();
       const bindingPattern = /(\w+)\??: \$binding</g;
       for (let match = bindingPattern.exec(signature); match; match = bindingPattern.exec(signature)) {
-        bindings.add(match[1]);
+        bindable.add(match[1]);
       }
       const properties = schema.$defs?.[name]?.properties ?? {};
       const shape: Record<string, ReturnType<typeof any>> = {};
       for (const key of Object.keys(properties)) {
         const prop = any();
-        if (bindings.has(key)) markReactive(prop);
+        if (bindings && bindable.has(key)) markReactive(prop);
         shape[key] = prop;
       }
       return defineComponent({ name, description, props: object(shape), component: null });

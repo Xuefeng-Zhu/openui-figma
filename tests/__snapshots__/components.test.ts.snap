@@ -1,0 +1,901 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Accordion 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Accordion · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    FRAME "AccordionItem · root.0" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=8,8 gap=10
+      FRAME "Header" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        TEXT "Chevron" fill=#3159c9 Inter/Regular 14px "⌄"
+        TEXT "trigger" fill=#19263b Inter/Bold 14px "Details"
+      FRAME "TextContent · root.1" statementId="root" VERTICAL hugxhug gap=5
+        TEXT "Text" fill=#19263b Inter/Regular 14px "Summary""
+`;
+
+exports[`AccordionItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "AccordionItem · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=8,8 gap=10
+    FRAME "Header" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "Chevron" fill=#3159c9 Inter/Regular 14px "⌄"
+      TEXT "trigger" fill=#19263b Inter/Bold 14px "Details"
+    FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "Summary""
+`;
+
+exports[`AreaChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "AreaChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      RECTANGLE "Zero axis" fill=#d7e0eb xy=0,104 312x1
+      VECTOR "Series 1 segment 1 area" fill=#5682ed opacity=0.2 path=M 0 104 L 0 104 L 104 0 L 208 156 L 312 104 L 312 104 Z
+      VECTOR "Series 1 segment 1" stroke=#5682ed/2 path=M 0 104 L 104 0 L 208 156 L 312 104
+    FRAME "Categories" HORIZONTAL 312xhug gap=0 wrap=0
+      TEXT "Category 1" fill=#536782 Inter/Regular 10px width=78 CENTER "Jan"
+      TEXT "Category 2" fill=#536782 Inter/Regular 10px width=78 CENTER "Feb"
+      TEXT "Category 3" fill=#536782 Inter/Regular 10px width=78 CENTER "Mar"
+      TEXT "Category 4" fill=#536782 Inter/Regular 10px width=78 CENTER "Apr"
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Balance"
+    FRAME "Series · root.0" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "Balance""
+`;
+
+exports[`BarChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "BarChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      RECTANGLE "Zero axis" fill=#d7e0eb xy=0,136.5 312x1
+      RECTANGLE "Bar 1.1" fill=#5682ed radius=1.5 xy=10.4,87.75 83.2x48.75
+      RECTANGLE "Bar 1.2" fill=#1da382 radius=1.5 xy=10.4,136.5 83.2x9.75
+      RECTANGLE "Bar 2.1" fill=#5682ed radius=1.5 xy=114.4,19.5 83.2x117
+      RECTANGLE "Bar 2.2" fill=#1da382 radius=1.5 xy=114.4,0 83.2x19.5
+      RECTANGLE "Bar 3.1" fill=#5682ed radius=1.5 xy=218.4,48.75 83.2x87.75
+      RECTANGLE "Bar 3.2" fill=#1da382 radius=1.5 xy=218.4,136.5 83.2x19.5
+    FRAME "Categories" HORIZONTAL 312xhug gap=0 wrap=0
+      TEXT "Category 1" fill=#536782 Inter/Regular 10px width=104 CENTER "Jan"
+      TEXT "Category 2" fill=#536782 Inter/Regular 10px width=104 CENTER "Feb"
+      TEXT "Category 3" fill=#536782 Inter/Regular 10px width=104 CENTER "Mar"
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Sales"
+      FRAME "Legend 2" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#1da382 radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Returns"
+    FRAME "Series · root.0" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "Sales"
+    FRAME "Series · root.1" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "Returns""
+`;
+
+exports[`BoldText 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "BoldText · root" statementId="root" VERTICAL hugxhug gap=4
+    TEXT "value" fill=#19263b Inter/Bold 22px "Oak"
+    TEXT "subtext" fill=#536782 Inter/Regular 12px "Available""
+`;
+
+exports[`Button 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Button · root" statementId="root" fill=#3159c9 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+    TEXT "label" fill=#ffffff Inter/Bold 14px "Save""
+`;
+
+exports[`Buttons 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Buttons · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    FRAME "Button · root.0" statementId="root" fill=#3159c9 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+      TEXT "label" fill=#ffffff Inter/Bold 14px "Save"
+    FRAME "Button · root.1" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+      TEXT "label" fill=#3159c9 Inter/Bold 14px "Cancel""
+`;
+
+exports[`Callout 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Callout · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=14,14 gap=10 align=CENTER/MIN
+    RECTANGLE "Accent" fill=#3159c9 radius=2 4x34
+    FRAME "Message" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#3159c9 Inter/Bold 14px width=250 "Update"
+      TEXT "description" fill=#19263b Inter/Regular 13px width=250 "The report is ready""
+`;
+
+exports[`Card 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Card · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=12
+    FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "Brief""
+`;
+
+exports[`CardHeader 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CardHeader · root" statementId="root" VERTICAL hugxhug gap=4
+    TEXT "title" fill=#19263b Inter/Bold 21px width=290 "Revenue"
+    TEXT "subtitle" fill=#536782 Inter/Regular 13px width=290 "Latest period""
+`;
+
+exports[`Carousel 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Carousel · root" statementId="root" HORIZONTAL hugxhug gap=12
+    FRAME "Slide 1" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+      FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+        TEXT "Text" fill=#19263b Inter/Regular 14px "One"
+    FRAME "Slide 2" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+      FRAME "TextContent · root.1" statementId="root" VERTICAL hugxhug gap=5
+        TEXT "Text" fill=#19263b Inter/Regular 14px "Two""
+`;
+
+exports[`CheckBoxGroup 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CheckBoxGroup · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=10,10 gap=8
+    FRAME "CheckBoxItem · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      FRAME "Checkbox" fill=#3159c9 stroke=#3159c9/1 radius=4 HORIZONTAL 15x15 gap=8 align=CENTER/CENTER
+        TEXT "Checkmark" fill=#ffffff Inter/Bold 10px "✓"
+      FRAME "Option" VERTICAL hugxhug gap=3
+        TEXT "label" fill=#19263b Inter/Bold 13px "Receipts"
+        TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Send receipts""
+`;
+
+exports[`CheckBoxItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CheckBoxItem · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    FRAME "Checkbox" fill=#e9eef5 stroke=#d7e0eb/1 radius=4 HORIZONTAL 15x15 gap=8 align=CENTER/CENTER
+      TEXT "Checkmark" fill=#ffffff Inter/Bold 10px ""
+    FRAME "Option" VERTICAL hugxhug gap=3
+      TEXT "label" fill=#19263b Inter/Bold 13px "Receipts"
+      TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Send receipts""
+`;
+
+exports[`ChipItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ChipItem · root" statementId="root" fill=#e9eef5 radius=16 HORIZONTAL hugxhug padding=5,8 gap=4 align=CENTER/MIN
+    FRAME "Icon · root.0" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+      TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+    TEXT "label" fill=#19263b Inter/Regular 12px "Latest""
+`;
+
+exports[`Chips 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Chips · root" statementId="root" HORIZONTAL 260xhug gap=6 wrap=6 align=CENTER/MIN
+    FRAME "ChipItem · root.0" statementId="root" fill=#e9eef5 stroke=#3159c9/1 radius=16 HORIZONTAL hugxhug padding=5,8 gap=4 align=CENTER/MIN
+      TEXT "label" fill=#3159c9 Inter/Regular 12px "Latest"
+    FRAME "ChipItem · root.1" statementId="root" fill=#e9eef5 radius=16 HORIZONTAL hugxhug padding=5,8 gap=4 align=CENTER/MIN
+      TEXT "label" fill=#19263b Inter/Regular 12px "Nearby""
+`;
+
+exports[`CodeBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CodeBlock · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    TEXT "Language" fill=#536782 Inter/Bold 10px "GDSCRIPT"
+    TEXT "Code" fill=#19263b Inter/Regular 13px width=290 "print([1, 2])""
+`;
+
+exports[`Col 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Col · root" statementId="root" VERTICAL hugxhug gap=1
+    FRAME "Heading" fill=#e9eef5 VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+      TEXT "Cell text" fill=#19263b Inter/Bold 12px width=76 RIGHT "Count"
+    FRAME "Row 1" fill=#ffffff VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+      TEXT "Cell text" fill=#536782 Inter/Regular 12px width=76 RIGHT "4"
+    FRAME "Row 2" fill=#f8fafc VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+      TEXT "Cell text" fill=#536782 Inter/Regular 12px width=76 RIGHT "9""
+`;
+
+exports[`CompositeCardBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CompositeCardBlock · root" statementId="root" HORIZONTAL 516xhug gap=10 wrap=10
+    FRAME "CompositeCardItem · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+      FRAME "Text · root.1" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Regular 14px "Oak"
+    FRAME "CompositeCardItem · root.2" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+      FRAME "Text · root.3" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Regular 14px "Pine""
+`;
+
+exports[`CompositeCardItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "CompositeCardItem · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    FRAME "Text · root.0" statementId="root" VERTICAL hugxhug gap=4
+      TEXT "value" fill=#19263b Inter/Regular 14px "Oak"
+    FRAME "BoldText · root.1" statementId="root" VERTICAL hugxhug gap=4
+      TEXT "value" fill=#19263b Inter/Bold 16px "Details"
+    FRAME "Button · root.2" statementId="root" fill=#3159c9 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+      TEXT "label" fill=#ffffff Inter/Bold 14px "Visit""
+`;
+
+exports[`ContextCardBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ContextCardBlock · root" statementId="root" HORIZONTAL 516xhug gap=10 wrap=10
+    FRAME "ContextCardItem · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+      TEXT "title" fill=#19263b Inter/Bold 16px width=202 "North park"
+    FRAME "ContextCardItem · root.1" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+      TEXT "title" fill=#19263b Inter/Bold 16px width=202 "West park""
+`;
+
+exports[`ContextCardItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ContextCardItem · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+    TEXT "title" fill=#19263b Inter/Bold 16px width=202 "North park"
+    TEXT "Line 1" fill=#19263b Inter/Regular 14px width=290 "See details""
+`;
+
+exports[`DatePicker 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "DatePicker · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 HORIZONTAL 244xhug padding=8,11 gap=7 align=CENTER/MIN
+    TEXT "Calendar" fill=#3159c9 Inter/Regular 14px "▦"
+    TEXT "Value" fill=#19263b Inter/Regular 14px width=191 "2026-12-01 – 2026-12-12""
+`;
+
+exports[`EditableTable 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "EditableTable · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=1,1 gap=1
+    FRAME "Column 1" VERTICAL hugxhug gap=1
+      FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=106 RIGHT "Count"
+      FRAME "Row oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=106 RIGHT "2"
+    FRAME "Column 2" VERTICAL hugxhug gap=1
+      FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=106 "Site"
+      FRAME "Row oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=106 "a""
+`;
+
+exports[`EntityList 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "EntityList · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=1,1 gap=1
+    FRAME "Row 1" HORIZONTAL hugxhug gap=1 align=CENTER/MIN
+      FRAME "Left" fill=#e9eef5 VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=120 "Count"
+      FRAME "Right" fill=#e9eef5 VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=120 RIGHT "2"
+    FRAME "Row 2" HORIZONTAL hugxhug gap=1 align=CENTER/MIN
+      FRAME "Left" fill=#ffffff VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=120 "Name"
+      FRAME "Right" fill=#ffffff VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=120 RIGHT "Oak""
+`;
+
+exports[`FollowUpBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "FollowUpBlock · root" statementId="root" VERTICAL hugxhug gap=5
+    FRAME "FollowUpItem · root.0" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=16 HORIZONTAL hugxhug padding=5,9 gap=6 align=CENTER/MIN
+      TEXT "text" fill=#3159c9 Inter/Bold 12px "Compare parks"
+      TEXT "Arrow" fill=#3159c9 Inter/Regular 11px "↗""
+`;
+
+exports[`FollowUpItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "FollowUpItem · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=16 HORIZONTAL hugxhug padding=5,9 gap=6 align=CENTER/MIN
+    TEXT "text" fill=#3159c9 Inter/Bold 12px "Compare parks"
+    TEXT "Arrow" fill=#3159c9 Inter/Regular 11px "↗""
+`;
+
+exports[`Form 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Form · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    FRAME "FormControl · root.2" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "label" fill=#19263b Inter/Bold 12px "Name"
+      FRAME "Input · root.3" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+        TEXT "Value" fill=#536782 Inter/Regular 14px width=220 "name"
+    FRAME "Buttons · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      FRAME "Button · root.1" statementId="root" fill=#3159c9 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+        TEXT "label" fill=#ffffff Inter/Bold 14px "Send""
+`;
+
+exports[`FormControl 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "FormControl · root" statementId="root" VERTICAL hugxhug gap=5
+    TEXT "label" fill=#19263b Inter/Bold 12px "Name"
+    FRAME "Input · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+      TEXT "Value" fill=#536782 Inter/Regular 14px width=220 "name"
+    TEXT "hint" fill=#536782 Inter/Regular 11px width=244 "Use your full name""
+`;
+
+exports[`HorizontalBarChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "HorizontalBarChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Horizontal axis and plot" HORIZONTAL hugxhug gap=7
+      FRAME "Categories" VERTICAL hugxhug gap=0
+        FRAME "Category 1" VERTICAL hugx44 gap=8 align=MIN/CENTER
+          TEXT "Category 1" fill=#536782 Inter/Regular 10px width=66 "North"
+        FRAME "Category 2" VERTICAL hugx44 gap=8 align=MIN/CENTER
+          TEXT "Category 2" fill=#536782 Inter/Regular 10px width=66 "West"
+      FRAME "Plot" fill=#f8fafc radius=5 NONE 312x88 clip
+        RECTANGLE "Zero axis" fill=#d7e0eb 1x88
+        RECTANGLE "Bar 1.1" fill=#5682ed radius=1.5 xy=0,4.4 312x33.2
+        RECTANGLE "Bar 2.1" fill=#5682ed radius=1.5 xy=0,48.4 178.286x33.2
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Sites"
+    FRAME "Series · root.0" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "Sites""
+`;
+
+exports[`Icon 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Icon · root" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+    TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓""
+`;
+
+exports[`IconButton 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "IconButton · root" statementId="root" fill=#3159c9 radius=8 HORIZONTAL hugxhug padding=9,15 gap=6 align=CENTER/CENTER
+    FRAME "Icon · root.0" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+      TEXT "Symbol" fill=#536782 Inter/Bold 14px "⌕""
+`;
+
+exports[`IconText 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "IconText · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    FRAME "Icon badge" fill=#e9eef5 radius=8 HORIZONTAL hugxhug padding=5,5 gap=8 align=CENTER/MIN
+      FRAME "Icon · root.0" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+        TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+    FRAME "Copy" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#19263b Inter/Bold 14px width=148 "Ready""
+`;
+
+exports[`Image 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Image · root" statementId="root" VERTICAL hugxhug gap=8
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageAlt="Portrait" fill=#e9eef5,IMAGE radius=9 244x136
+      TEXT "Alt text" fill=#536782 Inter/Regular 11px width=244 "Portrait""
+`;
+
+exports[`ImageBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ImageBlock · root" statementId="root" VERTICAL hugxhug gap=8
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageAlt="Trail" imageSource="https://example.org/photo.jpg" fill=#e9eef5,IMAGE radius=9 316x176
+      TEXT "Alt text" fill=#536782 Inter/Regular 11px width=316 "Trail""
+`;
+
+exports[`ImageGallery 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ImageGallery · root" statementId="root" HORIZONTAL 400xhug gap=9 wrap=9
+    FRAME "Image 1" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageAlt="Trail" imageSource="https://example.org/photo.jpg" fill=#e9eef5,IMAGE radius=9 124x86
+      TEXT "Alt text" fill=#536782 Inter/Regular 11px width=124 "Trail""
+`;
+
+exports[`ImageText 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ImageText · root" statementId="root" HORIZONTAL hugxhug gap=8
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageAlt="Oak" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 42x42
+      TEXT "Alt text" fill=#536782 Inter/Regular 11px width=42 "Oak"
+    FRAME "Copy" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#19263b Inter/Bold 14px width=148 "Oak"
+      TEXT "subtitle" fill=#536782 Inter/Regular 12px width=148 "North park""
+`;
+
+exports[`ImageTextLarge 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ImageTextLarge · root" statementId="root" VERTICAL hugxhug gap=8
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageAlt="Oak" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 220x112
+      TEXT "Alt text" fill=#536782 Inter/Regular 11px width=220 "Oak"
+    FRAME "Copy" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#19263b Inter/Bold 14px width=220 "Oak"
+      TEXT "subtitle" fill=#536782 Inter/Regular 12px width=220 "North park""
+`;
+
+exports[`InlineHeader 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "InlineHeader · root" statementId="root" VERTICAL hugxhug gap=4
+    TEXT "heading" fill=#19263b Inter/Bold 18px width=290 "Inventory"
+    TEXT "description" fill=#536782 Inter/Regular 13px width=290 "Sorted by location""
+`;
+
+exports[`Input 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Input · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+    TEXT "Value" fill=#536782 Inter/Regular 14px width=220 "Full name""
+`;
+
+exports[`Label 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Label · root" statementId="root" VERTICAL hugxhug gap=8
+    TEXT "text" fill=#19263b Inter/Bold 12px "Name""
+`;
+
+exports[`LineChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "LineChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    TEXT "Y axis label" fill=#536782 Inter/Regular 11px "Sales"
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      RECTANGLE "Zero axis" fill=#d7e0eb xy=0,155 312x1
+      VECTOR "Series 1 segment 1" stroke=#5682ed/2 path=M 0 91 L 156 91 L 156 0 L 312 0 L 312 39
+    FRAME "Categories" HORIZONTAL 312xhug gap=0 wrap=0
+      TEXT "Category 1" fill=#536782 Inter/Regular 10px width=104 CENTER "Jan"
+      TEXT "Category 2" fill=#536782 Inter/Regular 10px width=104 CENTER "Feb"
+      TEXT "Category 3" fill=#536782 Inter/Regular 10px width=104 CENTER "Mar"
+    TEXT "X axis label" fill=#536782 Inter/Regular 11px "Month"
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Sales"
+    FRAME "Series · root.0" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "Sales""
+`;
+
+exports[`ListBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ListBlock · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    FRAME "ListItem · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "Number" fill=#3159c9 Inter/Bold 14px "1."
+      FRAME "Copy" VERTICAL hugxhug gap=4
+        TEXT "title" fill=#19263b Inter/Bold 14px "Oak"
+        TEXT "subtitle" fill=#536782 Inter/Regular 12px "North park"
+    FRAME "ListItem · root.1" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "Number" fill=#3159c9 Inter/Bold 14px "2."
+      FRAME "Copy" VERTICAL hugxhug gap=4
+        TEXT "title" fill=#19263b Inter/Bold 14px "Pine"
+        TEXT "subtitle" fill=#536782 Inter/Regular 12px "West park""
+`;
+
+exports[`ListItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ListItem · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 34x34
+    FRAME "Copy" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#19263b Inter/Bold 14px "Oak"
+      TEXT "subtitle" fill=#536782 Inter/Regular 12px "North park"
+    TEXT "actionLabel" fill=#3159c9 Inter/Bold 12px "Details""
+`;
+
+exports[`MarkDownRenderer 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "MarkDownRenderer · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    TEXT "Line 1" fill=#19263b Inter/Regular 14px width=290 "1. First item"
+    TEXT "Line 2" fill=#19263b Inter/Regular 14px width=290 "2. Next item""
+`;
+
+exports[`MetricIndicatorInline 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "MetricIndicatorInline · root" statementId="root" VERTICAL hugxhug gap=4
+    FRAME "Numbers" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "value" fill=#19263b Inter/Bold 21px "42"
+      TEXT "Trend" fill=#157553 Inter/Bold 12px "↑ 12"
+    TEXT "subtext" fill=#536782 Inter/Regular 12px "Items""
+`;
+
+exports[`MetricIndicatorWithStrikethrough 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "MetricIndicatorWithStrikethrough · root" statementId="root" VERTICAL hugxhug gap=4
+    FRAME "Numbers" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "value" fill=#19263b Inter/Bold 21px "$42"
+      TEXT "previousValue" fill=#536782 Inter/Regular 13px STRIKETHROUGH "$55"
+    TEXT "subtext" fill=#536782 Inter/Regular 12px "Sale price""
+`;
+
+exports[`Modal 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Modal · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 360xhug padding=14,14 gap=10
+    TEXT "title" fill=#19263b Inter/Bold 19px "Details"
+    FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "North park""
+`;
+
+exports[`OptionCard 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "OptionCard · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 209xhug padding=14,14 gap=10
+    FRAME "Icon · root.0" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+      TEXT "Symbol" fill=#536782 Inter/Bold 14px "★"
+    TEXT "title" fill=#19263b Inter/Bold 14px "Standard"
+    TEXT "subtitle" fill=#536782 Inter/Regular 12px "Monthly""
+`;
+
+exports[`OptionCards 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "OptionCards · root" statementId="root" VERTICAL hugxhug gap=8
+    FRAME "OptionCard · root.0" statementId="root" fill=#ffffff stroke=#3159c9/1 radius=12 VERTICAL 209xhug padding=14,14 gap=10
+      TEXT "title" fill=#19263b Inter/Bold 14px "Standard"
+      TEXT "subtitle" fill=#536782 Inter/Regular 12px "Monthly""
+`;
+
+exports[`OverviewCardBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "OverviewCardBlock · root" statementId="root" HORIZONTAL 516xhug gap=10 wrap=10
+    FRAME "OverviewCardItem · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 236xhug padding=14,14 gap=10
+      FRAME "Text · root.1" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Regular 14px "Oak"
+    FRAME "OverviewCardItem · root.2" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 236xhug padding=14,14 gap=10
+      FRAME "Text · root.3" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Regular 14px "Pine""
+`;
+
+exports[`OverviewCardItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "OverviewCardItem · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 236xhug padding=14,14 gap=10
+    FRAME "Text · root.0" statementId="root" VERTICAL hugxhug gap=4
+      TEXT "value" fill=#19263b Inter/Regular 14px "Stock"
+    FRAME "MetricIndicatorInline · root.1" statementId="root" VERTICAL hugxhug gap=4
+      FRAME "Numbers" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        TEXT "value" fill=#19263b Inter/Bold 21px "42""
+`;
+
+exports[`PieChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "PieChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x96 clip
+      ELLIPSE "Slice 1" fill=#5682ed xy=60,0 192x192 arc=3.142,4.264,0.58
+      ELLIPSE "Slice 2" fill=#1da382 xy=60,0 192x192 arc=4.264,6.283,0.58
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Coal  5"
+      FRAME "Legend 2" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#1da382 radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Wind  9""
+`;
+
+exports[`Point 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Point · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    TEXT "x" fill=#19263b Inter/Regular 14px "1"
+    TEXT "y" fill=#19263b Inter/Regular 14px "5"
+    TEXT "z" fill=#536782 Inter/Regular 11px "2""
+`;
+
+exports[`RadarChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "RadarChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      VECTOR "Grid 0.33" stroke=#d7e0eb/2 xy=135.137,53.91 path=M 20.863 0 L 41.725 36.135 L 0 36.135 Z
+      VECTOR "Grid 0.66" stroke=#d7e0eb/2 xy=114.275,29.82 path=M 41.725 0 L 83.45 72.27 L 0 72.27 Z
+      VECTOR "Grid 1" stroke=#d7e0eb/2 xy=92.78,5 path=M 63.22 0 L 126.44 109.5 L 0 109.5 Z
+      VECTOR "Series 1 area" fill=#5682ed xy=140.195,41.5 opacity=0.18 path=M 15.805 0 L 79.025 73 L 0 45.625 Z
+      VECTOR "Series 1" stroke=#5682ed/2 xy=140.195,41.5 path=M 15.805 0 L 79.025 73 L 0 45.625 Z
+    FRAME "Categories" HORIZONTAL 312xhug gap=0 wrap=0
+      TEXT "Category 1" fill=#536782 Inter/Regular 10px width=104 CENTER "Temp"
+      TEXT "Category 2" fill=#536782 Inter/Regular 10px width=104 CENTER "Wind"
+      TEXT "Category 3" fill=#536782 Inter/Regular 10px width=104 CENTER "Rain"
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "April"
+    FRAME "Series · root.0" statementId="root" hidden HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "category" fill=#536782 Inter/Regular 12px "April""
+`;
+
+exports[`RadialChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "RadialChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      ELLIPSE "Ring 1" fill=#5682ed xy=78,0 156x156 arc=-1.571,1.92,0.872
+      ELLIPSE "Ring 2" fill=#1da382 xy=90,12 132x132 arc=-1.571,4.712,0.848
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Coal  5"
+      FRAME "Legend 2" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#1da382 radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Wind  9""
+`;
+
+exports[`RadioGroup 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "RadioGroup · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=10,10 gap=8
+    FRAME "RadioItem · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      ELLIPSE "Radio" fill=#3159c9 14x14
+      FRAME "Option" VERTICAL hugxhug gap=3
+        TEXT "label" fill=#19263b Inter/Bold 13px "Email"
+        TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Delivered now""
+`;
+
+exports[`RadioItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "RadioItem · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    ELLIPSE "Radio" fill=#e9eef5 14x14
+    FRAME "Option" VERTICAL hugxhug gap=3
+      TEXT "label" fill=#19263b Inter/Bold 13px "Email"
+      TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Delivered now""
+`;
+
+exports[`ScatterChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ScatterChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    TEXT "Y axis label" fill=#536782 Inter/Regular 11px "Time"
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
+      ELLIPSE "Point 1.1" fill=#5682ed xy=101,66.333 6x6
+      ELLIPSE "Point 1.2" fill=#5682ed xy=309,-3 6x6
+    TEXT "X axis label" fill=#536782 Inter/Regular 11px "Distance"
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Samples"
+    FRAME "ScatterSeries · root.0" statementId="root" hidden VERTICAL hugxhug gap=8
+      TEXT "name" fill=#19263b Inter/Bold 14px "Samples"
+      FRAME "Point · root.1" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        TEXT "x" fill=#19263b Inter/Regular 14px "1"
+        TEXT "y" fill=#19263b Inter/Regular 14px "5"
+      FRAME "Point · root.2" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        TEXT "x" fill=#19263b Inter/Regular 14px "3"
+        TEXT "y" fill=#19263b Inter/Regular 14px "9""
+`;
+
+exports[`ScatterSeries 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "ScatterSeries · root" statementId="root" VERTICAL hugxhug gap=8
+    TEXT "name" fill=#19263b Inter/Bold 14px "Samples"
+    FRAME "Point · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "x" fill=#19263b Inter/Regular 14px "1"
+      TEXT "y" fill=#19263b Inter/Regular 14px "5"
+    FRAME "Point · root.1" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "x" fill=#19263b Inter/Regular 14px "3"
+      TEXT "y" fill=#19263b Inter/Regular 14px "9""
+`;
+
+exports[`Select 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Select · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+    FRAME "Selection" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      TEXT "Value" fill=#536782 Inter/Regular 14px width=190 "Choose…"
+      TEXT "Chevron" fill=#536782 Inter/Regular 14px "⌄"
+    FRAME "SelectItem · root.0" statementId="root" fill=#f8fafc radius=4 VERTICAL 219xhug padding=5,7 gap=8
+      TEXT "label" fill=#19263b Inter/Regular 12px "Team A"
+    FRAME "SelectItem · root.1" statementId="root" fill=#f8fafc radius=4 VERTICAL 219xhug padding=5,7 gap=8
+      TEXT "label" fill=#19263b Inter/Regular 12px "Team B""
+`;
+
+exports[`SelectItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SelectItem · root" statementId="root" fill=#f8fafc radius=4 VERTICAL 219xhug padding=5,7 gap=8
+    TEXT "label" fill=#19263b Inter/Regular 12px "Team A""
+`;
+
+exports[`Separator 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Separator · root" statementId="root" VERTICAL hugxhug gap=8
+    RECTANGLE "Rule" fill=#d7e0eb 244x1"
+`;
+
+exports[`Series 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Series · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    TEXT "category" fill=#19263b Inter/Bold 12px "Sales"
+    TEXT "values" fill=#536782 Inter/Regular 12px "5, 12, 9""
+`;
+
+exports[`SingleStackedBarChart 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SingleStackedBarChart · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "Plot" fill=#f8fafc radius=5 NONE 312x18 clip
+      RECTANGLE "Segment 1" fill=#5682ed 111.429x18
+      RECTANGLE "Segment 2" fill=#1da382 xy=111.429,0 200.571x18
+    FRAME "Legend" HORIZONTAL 312xhug gap=10 wrap=10
+      FRAME "Legend 1" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#5682ed radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Coal  5"
+      FRAME "Legend 2" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+        RECTANGLE "Swatch" fill=#1da382 radius=3 9x9
+        TEXT "Series label" fill=#536782 Inter/Regular 11px "Wind  9""
+`;
+
+exports[`Slice 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Slice · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    TEXT "category" fill=#19263b Inter/Regular 14px "Coal"
+    TEXT "value" fill=#3159c9 Inter/Bold 14px "5""
+`;
+
+exports[`Slider 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Slider · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+    TEXT "label" fill=#19263b Inter/Bold 12px "Scores"
+    FRAME "Track" NONE 210x14
+      RECTANGLE "Rail" fill=#e9eef5 radius=2 xy=0,5 210x4
+      RECTANGLE "Value" fill=#3159c9 radius=2 xy=0,5 149.25x4
+      ELLIPSE "Thumb 1" fill=#3159c9 xy=43.78,1.5 11x11
+      ELLIPSE "Thumb 2" fill=#3159c9 xy=149.25,1.5 11x11
+    FRAME "Range" HORIZONTAL 210xhug gap=8 align=CENTER/SPACE_BETWEEN
+      TEXT "Minimum" fill=#536782 Inter/Regular 11px "0"
+      TEXT "Maximum" fill=#536782 Inter/Regular 11px "100""
+`;
+
+exports[`SnippetCardBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SnippetCardBlock · root" statementId="root" HORIZONTAL 516xhug gap=10 wrap=10
+    FRAME "SnippetCardItem · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=14,14 gap=10 align=CENTER/MIN
+      FRAME "IconText · root.1" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        FRAME "Icon badge" fill=#e9eef5 radius=8 HORIZONTAL hugxhug padding=5,5 gap=8 align=CENTER/MIN
+          FRAME "Icon · root.2" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+            TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+        FRAME "Copy" VERTICAL hugxhug gap=4
+          TEXT "title" fill=#19263b Inter/Bold 14px width=148 "A"
+    FRAME "SnippetCardItem · root.3" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=14,14 gap=10 align=CENTER/MIN
+      FRAME "IconText · root.4" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+        FRAME "Icon badge" fill=#e9eef5 radius=8 HORIZONTAL hugxhug padding=5,5 gap=8 align=CENTER/MIN
+          FRAME "Icon · root.5" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+            TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+        FRAME "Copy" VERTICAL hugxhug gap=4
+          TEXT "title" fill=#19263b Inter/Bold 14px width=148 "B""
+`;
+
+exports[`SnippetCardItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SnippetCardItem · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=14,14 gap=10 align=CENTER/MIN
+    FRAME "IconText · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      FRAME "Icon badge" fill=#e9eef5 radius=8 HORIZONTAL hugxhug padding=5,5 gap=8 align=CENTER/MIN
+        FRAME "Icon · root.1" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+          TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+      FRAME "Copy" VERTICAL hugxhug gap=4
+        TEXT "title" fill=#19263b Inter/Bold 14px width=148 "Ready"
+    FRAME "Text · root.2" statementId="root" VERTICAL hugxhug gap=4
+      TEXT "value" fill=#19263b Inter/Regular 14px "Done""
+`;
+
+exports[`Stack 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Stack · root" statementId="root" HORIZONTAL hugxhug gap=16
+    FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "Left"
+    FRAME "TextContent · root.1" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "Right""
+`;
+
+exports[`Steps 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Steps · root" statementId="root" VERTICAL hugxhug gap=8
+    FRAME "StepsItem · root.0" statementId="root" HORIZONTAL hugxhug gap=8
+      FRAME "Number" fill=#3159c9 radius=12 HORIZONTAL 23x23 gap=8 align=CENTER/CENTER
+        TEXT "Index" fill=#ffffff Inter/Bold 11px "1"
+      FRAME "Copy" VERTICAL hugxhug gap=4
+        TEXT "title" fill=#19263b Inter/Bold 14px "Prepare"
+        TEXT "details" fill=#536782 Inter/Regular 12px width=230 "Gather the files""
+`;
+
+exports[`StepsItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "StepsItem · root" statementId="root" HORIZONTAL hugxhug gap=8
+    FRAME "Number" fill=#3159c9 radius=12 HORIZONTAL 23x23 gap=8 align=CENTER/CENTER
+      TEXT "Index" fill=#ffffff Inter/Bold 11px "1"
+    FRAME "Copy" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#19263b Inter/Bold 14px "Prepare"
+      TEXT "details" fill=#536782 Inter/Regular 12px width=230 "Gather the files""
+`;
+
+exports[`SwitchGroup 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SwitchGroup · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=10,10 gap=8
+    FRAME "SwitchItem · root.0" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+      FRAME "Switch" fill=#3159c9 radius=8 HORIZONTAL 28x16 padding=2,2 gap=8 align=CENTER/MAX
+        ELLIPSE "Thumb" fill=#ffffff 11x11
+      FRAME "Option" VERTICAL hugxhug gap=3
+        TEXT "label" fill=#19263b Inter/Bold 13px "Alerts"
+        TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Notify me""
+`;
+
+exports[`SwitchItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "SwitchItem · root" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
+    FRAME "Switch" fill=#3159c9 radius=8 HORIZONTAL 28x16 padding=2,2 gap=8 align=CENTER/MAX
+      ELLIPSE "Thumb" fill=#ffffff 11x11
+    FRAME "Option" VERTICAL hugxhug gap=3
+      TEXT "label" fill=#19263b Inter/Bold 13px "Alerts"
+      TEXT "description" fill=#536782 Inter/Regular 11px width=170 "Notify me""
+`;
+
+exports[`TabItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "TabItem · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=9,9 gap=10
+    TEXT "trigger" fill=#536782 Inter/Bold 14px "Summary"
+    FRAME "TextContent · root.0" statementId="root" VERTICAL hugxhug gap=5
+      TEXT "Text" fill=#19263b Inter/Regular 14px "Summary""
+`;
+
+exports[`Table 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Table · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=1,1 gap=1
+    FRAME "Col · root.0" statementId="root" VERTICAL hugxhug gap=1
+      FRAME "Heading" fill=#e9eef5 VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=120 "Name"
+      FRAME "Row 1" fill=#ffffff VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=120 "Oak"
+      FRAME "Row 2" fill=#f8fafc VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=120 "Pine"
+    FRAME "Col · root.1" statementId="root" VERTICAL hugxhug gap=1
+      FRAME "Heading" fill=#e9eef5 VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#19263b Inter/Bold 12px width=76 RIGHT "Count"
+      FRAME "Row 1" fill=#ffffff VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=76 RIGHT "4"
+      FRAME "Row 2" fill=#f8fafc VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+        TEXT "Cell text" fill=#536782 Inter/Regular 12px width=76 RIGHT "9""
+`;
+
+exports[`Tabs 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Tabs · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
+    FRAME "TabItem · root.0" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=9,9 gap=10
+      TEXT "trigger" fill=#3159c9 Inter/Bold 14px "Summary"
+      FRAME "TextContent · root.1" statementId="root" VERTICAL hugxhug gap=5
+        TEXT "Text" fill=#19263b Inter/Regular 14px "Summary"
+    FRAME "TabItem · root.2" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=9,9 gap=10
+      TEXT "trigger" fill=#536782 Inter/Bold 14px "Details"
+      FRAME "TextContent · root.3" statementId="root" VERTICAL hugxhug gap=5
+        TEXT "Text" fill=#19263b Inter/Regular 14px "Details""
+`;
+
+exports[`Tag 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Tag · root" statementId="root" fill=#e9eef5 radius=12 HORIZONTAL hugxhug padding=3,8 gap=4 align=CENTER/MIN
+    FRAME "Icon · root.0" statementId="root" VERTICAL hugxhug gap=8 align=CENTER/CENTER
+      TEXT "Symbol" fill=#536782 Inter/Bold 14px "✓"
+    TEXT "text" fill=#536782 Inter/Bold 11px "New""
+`;
+
+exports[`TagBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "TagBlock · root" statementId="root" HORIZONTAL hugxhug gap=5 align=CENTER/MIN
+    FRAME "Tag 1" fill=#e9eef5 radius=12 VERTICAL hugxhug padding=3,8 gap=8
+      TEXT "Tag" fill=#536782 Inter/Regular 11px "New"
+    FRAME "Tag 2" fill=#e9eef5 radius=12 VERTICAL hugxhug padding=3,8 gap=8
+      TEXT "Tag" fill=#536782 Inter/Regular 11px "Open""
+`;
+
+exports[`Text 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Text · root" statementId="root" VERTICAL hugxhug gap=4
+    TEXT "value" fill=#19263b Inter/Regular 16px "42"
+    TEXT "subtext" fill=#536782 Inter/Regular 12px "Stock""
+`;
+
+exports[`TextArea 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "TextArea · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=8 VERTICAL 244x71 padding=8,11 gap=7
+    TEXT "Value" fill=#536782 Inter/Regular 14px width=220 "Additional information""
+`;
+
+exports[`TextCallout 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "TextCallout · root" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=14,14 gap=10 align=CENTER/MIN
+    RECTANGLE "Accent" fill=#157553 radius=2 4x34
+    FRAME "Message" VERTICAL hugxhug gap=4
+      TEXT "title" fill=#157553 Inter/Bold 14px width=250 "Ready"
+      TEXT "description" fill=#19263b Inter/Regular 13px width=250 "Files processed""
+`;
+
+exports[`TextContent 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "TextContent · root" statementId="root" VERTICAL hugxhug gap=5
+    TEXT "Line 1" fill=#19263b Inter/Bold 21px width=290 "Update"
+    TEXT "Line 2" fill=#19263b Inter/Regular 14px width=290 "Bold, italic, and code"
+    TEXT "Line 3" fill=#19263b Inter/Regular 14px width=290 "• Docs""
+`;
+
+exports[`VisualCardBlock 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "VisualCardBlock · root" statementId="root" HORIZONTAL 516xhug gap=10 wrap=10
+    FRAME "VisualCardItem · root.0" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+      FRAME "BoldText · root.1" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Bold 16px "Oak"
+    FRAME "VisualCardItem · root.2" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+      FRAME "BoldText · root.3" statementId="root" VERTICAL hugxhug gap=4
+        TEXT "value" fill=#19263b Inter/Bold 16px "Pine""
+`;
+
+exports[`VisualCardItem 1`] = `
+"FRAME "OpenUI" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "VisualCardItem · root" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
+    FRAME "Image fill" VERTICAL hugxhug gap=5
+      RECTANGLE "Placeholder" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 202x112
+    FRAME "Tag · root.1" statementId="root" fill=#e9eef5 radius=12 HORIZONTAL hugxhug padding=3,8 gap=4 align=CENTER/MIN
+      TEXT "text" fill=#536782 Inter/Bold 11px "New"
+    FRAME "BoldText · root.0" statementId="root" VERTICAL hugxhug gap=4
+      TEXT "value" fill=#19263b Inter/Bold 16px "Oak""
+`;
+
+exports[`dark mode restyles retained native layers, and bound field defaults are rendered 1`] = `
+"FRAME "OpenUI" fill=#111722 radius=16 VERTICAL hugxhug padding=24,24 gap=8
+  FRAME "Stack · root" statementId="root" VERTICAL hugxhug gap=12
+    FRAME "Image · avatar" statementId="avatar" VERTICAL hugxhug gap=8
+      FRAME "Image fill" VERTICAL hugxhug gap=5
+        RECTANGLE "Placeholder" imageAlt="Trail" imageSource="https://example.org/photo.jpg" fill=#303e53,IMAGE radius=9 244x136
+        TEXT "Alt text" fill=#aabdd5 Inter/Regular 11px width=244 "Trail"
+    FRAME "Input · field" statementId="field" fill=#1c2534 stroke=#3b4c64/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
+      TEXT "Value" fill=#eef3fb Inter/Regular 14px width=220 "Saved name""
+`;

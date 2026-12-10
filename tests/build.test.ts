@@ -6,7 +6,7 @@ test("the published language core parses and evaluates in a bare ES2017 plugin s
   const { outputFiles, metafile } = await build({
     stdin: {
       contents: `
-        import { createParser, evaluateRoot } from "./src/language";
+        import { createParser, evaluateRoot } from "@openuidev/lang-core";
         const schema = {
           $defs: { Text: { type: "object", properties: { text: { type: "string" } } } },
           properties: { Text: { $ref: "#/$defs/Text" } }

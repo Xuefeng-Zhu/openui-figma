@@ -1,6 +1,6 @@
 import type { ElementNode } from "@openuidev/lang-core";
 
-export const pendingComponent = "__OpenUIFigmaPending";
+export const pendingComponent = "OpenUIFigmaPendingRef";
 export const statementKey = "statementId";
 export type Theme = "light" | "dark";
 
@@ -41,6 +41,7 @@ export interface FrameStyle {
   clip?: boolean;
   align?: FrameNode["counterAxisAlignItems"];
   justify?: FrameNode["primaryAxisAlignItems"];
+  visible?: boolean;
 }
 
 interface Layer {
@@ -53,6 +54,7 @@ export interface FrameLayer extends Layer {
   style: FrameStyle;
   children: View[];
   statementId?: string;
+  pending?: boolean;
 }
 
 interface TextLayer extends Layer {
@@ -75,6 +77,8 @@ interface Geometry {
 
 interface Mark extends Layer {
   geometry?: Geometry;
+  position?: { x: number; y: number };
+  opacity?: number;
   fill?: RGB;
   stroke?: RGB;
   strokeWeight?: number;
@@ -128,5 +132,6 @@ export function elementFrame(key: string, element: ElementNode, children: View[]
   return {
     ...frame(key, children, style, id ? `${type} · ${id}` : type),
     statementId: element.statementId ?? element.componentId?.split(".")[0],
+    pending: element.typeName === pendingComponent,
   };
 }
