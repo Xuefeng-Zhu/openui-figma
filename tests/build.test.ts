@@ -8,6 +8,7 @@ import { expect, test, vi } from "vitest";
 import manifest from "../manifest.json";
 import { createProgramStream } from "../src/language";
 import { FigmaMock } from "../src/figma-mock";
+import type { PluginMessage } from "../src/protocol";
 import { serialize } from "./serialize";
 
 test("the published language core parses and evaluates in a bare ES2017 plugin sandbox", async () => {
@@ -53,8 +54,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     if (!source || !script) throw new Error("The built iframe must contain a sample and a submit handler");
 
     const figma = new FigmaMock();
-    const posted: unknown[] = [];
-    const ui: { onmessage?: (message: unknown) => Promise<void>; postMessage: (message: unknown) => void } = {
+    const posted: PluginMessage[] = [];
+    const ui: { onmessage?: (message: unknown) => Promise<void>; postMessage: (message: PluginMessage) => void } = {
       postMessage: (message) => posted.push(message),
     };
     const showUI = vi.fn();
@@ -62,14 +63,25 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(showUI).toHaveBeenCalledWith(html, expect.objectContaining({ themeColors: true }));
     if (!ui.onmessage) throw new Error("The plugin didn't register a message handler");
 
+    function element() {
+      const children: unknown[] = [];
+      return {
+        children, hidden: false, textContent: "",
+        append(...nodes: unknown[]) { children.push(...nodes); },
+        replaceChildren(...nodes: unknown[]) { children.splice(0, children.length, ...nodes); },
+        addEventListener() {},
+        setAttribute() {},
+      };
+    }
+    const diagnostics = element();
     const fields: Record<string, { addEventListener?: unknown; value?: string; disabled?: boolean; textContent?: string; dataset?: Record<string, string> }> = {
       "new-page": { addEventListener() {} }, "at-selection": { addEventListener() {} },
       clear: { addEventListener() {} }, detach: { addEventListener() {} },
-      diagnostics: {}, "tool-activity": {}, fields: {}, "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
+      diagnostics, "tool-activity": element(), fields: element(), "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
       settings: { addEventListener() {} },
       chat: { addEventListener: (_event: string, handler: typeof submit) => { startChat = handler; } },
       prompt: {},
-      "apply-patch": { addEventListener() {} }, "generate-patch": { addEventListener() {} },
+      "apply-patch": { addEventListener() {} }, "generate-patch": { addEventListener: (_event: string, handler: typeof submit) => { startEdit = handler; } },
       generate: {}, cancel: { addEventListener() {} },
       render: { addEventListener: (_event: string, handler: (event: { preventDefault(): void }) => void) => { submit = handler; } },
       program: { value: source },
@@ -79,6 +91,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     };
     let submit: ((event: { preventDefault(): void }) => void) | undefined;
     let startChat: typeof submit;
+    let startEdit: typeof submit;
     const generated = 'root = TextContent("Generated")';
     const request = vi.fn<typeof fetch>(async () => new Response(
       `data: ${JSON.stringify({ choices: [{ delta: { content: generated } }] })}\n\ndata: [DONE]\n\n`,
@@ -91,7 +104,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     runInNewContext(script, {
       document: {
         getElementById: (id: string) => id === "examples" ? { append() {} } : fields[id],
-        createElement: () => ({ append() {}, addEventListener() {} }),
+        createElement: element,
+        createTextNode: (text: string) => text,
       },
       parent,
       window,
@@ -167,6 +181,49 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       { role: "user", content: 'Add detail\n\nContext: {"section":"status"}' },
     ]);
     await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 2, outcome: "complete" }));
+
+    receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 2 } } });
+    const latestState = posted.filter((message) => message.type === "canvas-state").at(-1);
+    receive({ source: parent, data: { pluginMessage: latestState } });
+    expect(fields["generate-patch"].disabled).toBe(false);
+    if (!startEdit) throw new Error("The iframe didn't register the edit handler");
+    const delta = 'later = TextContent("Refined")';
+    request.mockResolvedValueOnce(new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    ));
+    const requestOffset = requests.length;
+    const replyOffset = posted.length;
+    fields.prompt.value = "Refine the late label";
+    startEdit({ preventDefault() {} });
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 3, outcome: "complete" }));
+    expect(requests.slice(requestOffset)).toEqual([
+      { type: "stream-start", id: 3, theme: "light", patchSession: latestState?.session },
+      { type: "stream-end", id: 3, source: delta, outcome: "complete" },
+    ]);
+    const edit = JSON.parse(String(request.mock.calls[2][1]?.body));
+    expect(edit.messages).toEqual([
+      { role: "system", content: expect.stringContaining("## Edit Mode") },
+      { role: "assistant", content: first + last },
+      { role: "user", content: "Refine the late label" },
+    ]);
+    for (const message of requests.slice(requestOffset)) await ui.onmessage(message);
+    for (const pluginMessage of posted.slice(replyOffset)) receive({ source: parent, data: { pluginMessage } });
+    expect(fields.program.value).toContain(delta);
+    expect(stack.children).toEqual([fixed, later]);
+    expect(serialize([canvas])).toContain("Refined");
+
+    await ui.onmessage({ type: "render", source: 'root = Stack([typo])\ntypo = BadWidget()', theme: "light" });
+    const pluginMessage = posted.filter((message) => message.type === "diagnostics").at(-1);
+    receive({ source: parent, data: { pluginMessage } });
+    expect(diagnostics.hidden).toBe(false);
+    expect(diagnostics.children).toContainEqual(expect.objectContaining({
+      children: expect.arrayContaining([
+        expect.objectContaining({ textContent: "unknown-component · typo" }),
+        expect.objectContaining({ textContent: expect.stringContaining("Stack") }),
+      ]),
+    }));
+
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
