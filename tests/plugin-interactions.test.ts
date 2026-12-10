@@ -211,13 +211,16 @@ test("recognizes a Phase 1 canvas by its root statement without treating unrelat
   expect(figma.currentPage.children).toEqual([unrelated, legacy]);
 });
 
-test("registered components parse during streaming and build retained native layers", async () => {
-  const { send, events, canvas } = await plugin((library) => library.registerComponent("Stamp", {
-    signature: "Stamp(title: string, children: Component[])",
+test("registered components stream, retain native layers, and activate their actions", async () => {
+  const { send, events, canvas, figma, select } = await plugin((library) => library.registerComponent("Stamp", {
+    signature: "Stamp(title: string, children: Component[], action?: ActionExpression)",
     description: "A titled block for release notes.",
     schema: {
       type: "object",
-      properties: { title: { type: "string" }, children: { type: "array", items: {} } },
+      properties: {
+        title: { type: "string" }, children: { type: "array", items: {} },
+        action: { $ref: "#/$defs/ActionExpression" },
+      },
       required: ["title", "children"],
     },
     builder: ({ render, caption, slot, palette }) =>
@@ -225,11 +228,11 @@ test("registered components parse during streaming and build retained native lay
   }));
   await send({ type: "get-settings" });
   const spec = events.find((message) => message.type === "library")!.spec;
-  expect(promptForLibrary(spec)).toContain("Stamp(title: string, children: Component[])");
+  expect(promptForLibrary(spec)).toContain("Stamp(title: string, children: Component[], action?: ActionExpression)");
   expect(spec.components.Stamp.description).toBe("A titled block for release notes.");
   expect(spec.schema.$defs?.Stamp.required).toEqual(["title", "children"]);
 
-  const source = 'root = Stack([stamp])\nstamp = Stamp("Release", [Stamp("Nested", [TextContent("Details")])])';
+  const source = 'root = Stack([stamp])\nstamp = Stamp("Release", [Stamp("Nested", [TextContent("Details")])], @OpenUrl("https://example.org/release"))';
   const parser = createProgramStream(spec);
   await send({ type: "stream-start", id: 12, theme: "light" });
   await send({ type: "stream-preview", id: 12, root: parser.push(source).root! });
@@ -243,6 +246,8 @@ test("registered components parse during streaming and build retained native lay
   expect(stamp.children[1]).toBe(nested);
   expect(stamp.children[0]).toMatchObject({ type: "TEXT", characters: "Release" });
   expect(events).toContainEqual(expect.objectContaining({ type: "status", error: false, id: 12 }));
+  await select(stamp.children[0]);
+  expect(figma.openedUrls).toEqual(["https://example.org/release"]);
 });
 
 test("registered actions dispatch validated named parameters and live form state", async () => {

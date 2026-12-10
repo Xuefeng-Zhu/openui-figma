@@ -49,14 +49,14 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
         `${path}/${key}`, form, key === "input" ? caption : undefined);
     }
 
-    if (typeName === "Button" || typeName === "IconButton") {
-      const action = raw.action as ActionPlan | undefined;
+    const action = raw.action as ActionPlan | undefined;
+    if (typeName === "Button" || typeName === "IconButton" || Array.isArray(action?.steps)) {
       actions.set(node, () => {
         if (isSubmission(raw.variant, action)) {
           validation.submitted.add(form);
           if (invalidForms.has(form)) return;
         }
-        return view.triggerAction(text(raw.label ?? raw.name), form, action ?? undefined);
+        return view.triggerAction(text(raw.label ?? raw.title ?? raw.name ?? raw.text), form, action ?? undefined);
       });
     } else if (typeName === "Tabs") {
       const items = elements(props.items);
