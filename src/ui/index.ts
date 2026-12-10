@@ -75,6 +75,7 @@ function status(text: string, error = false) {
 
 function updateControls() {
   generate.disabled = submit.disabled = !!active || finalizing || rendering;
+  theme.disabled = generate.disabled;
   edit.disabled = apply.disabled = generate.disabled || canvasSession === null;
   cancel.disabled = !active || active.signal.aborted;
   for (const button of [...exampleButtons, newPage, atSelection, clear, detach]) {
@@ -165,6 +166,12 @@ field("chat").addEventListener("submit", (event) => {
   if (content) void submitTurn(content, history);
 });
 
+theme.addEventListener("change", () => {
+  if (canvasSession !== null) {
+    send({ type: "set-theme", session: canvasSession, theme: theme.value === "dark" ? "dark" : "light" });
+  }
+});
+
 cancel.addEventListener("click", () => {
   active?.abort();
   updateControls();
@@ -231,6 +238,7 @@ window.addEventListener("message", (event) => {
   } else if (message?.type === "canvas-state") {
     canvasSession = message.session;
     canvasSource = message.source;
+    if (message.theme) theme.value = message.theme;
     updateControls();
     showState(message);
     showTools(message);

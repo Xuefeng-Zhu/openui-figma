@@ -470,15 +470,21 @@ next = Button("Continue", @ToAssistant("Continue"))
 });
 
 test("the plugin applies per-mode canvas, component and chart tokens", async () => {
-  const { send, canvas } = await plugin((library) => library.setThemeTokens("dark", {
+  const { send, canvas, state } = await plugin((library) => library.setThemeTokens("dark", {
     canvas: "#102030", surface: "#202040", raised: "#304050", chart: ["#ff55aa"],
   }));
-  const source = 'root = Stack([chart])\nchart = BarChart(["Jan"], [Series("Builds", [2])])';
+  const source = `$name = "Initial"
+root = Stack([chart, field])
+chart = BarChart(["Jan"], [Series("Builds", [2])])
+field = Input("Name", null, null, null, $name)`;
   await send({ type: "render", theme: "light", source });
   const original = canvas();
   const chart = layer(original, "chart");
   expect(serialize([original])).toContain("fill=#eef1f6");
-  await send({ type: "render", theme: "dark", source });
+  const { session, fields } = state();
+  await send({ type: "edit-field", session: session!, field: fields[0].id, value: "Retained" });
+  await send({ type: "set-theme", session: session!, theme: "dark" });
+  expect(state()).toMatchObject({ session, theme: "dark", state: { $name: "Retained" } });
   expect(canvas()).toBe(original);
   expect(layer(original, "chart")).toBe(chart);
   const dark = serialize([original]);

@@ -73,7 +73,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       generate: {}, cancel: { addEventListener() {} },
       render: { addEventListener: (_event: string, handler: (event: { preventDefault(): void }) => void) => { submit = handler; } },
       program: { value: source },
-      theme: { value: "light" },
+      theme: { value: "light", addEventListener() {} },
       submit: { disabled: false },
       status: { textContent: "", dataset: { error: "" } },
     };

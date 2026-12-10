@@ -46,6 +46,7 @@ export type RenderPlacement = "current" | "new-page" | "selection";
 
 export type PanelMessage =
   | { type: "get-settings" }
+  | { type: "set-theme"; session: number; theme: Theme }
   | { type: "apply-patch"; session: number; source: string }
   | { type: "retry-tool"; session: number; statement: string }
   | { type: "edit-field"; session: number; field: string; value: FieldValue }
@@ -61,7 +62,7 @@ export type PluginMessage =
   | { type: "program-source"; source: string }
   | { type: "diagnostics"; errors: OpenUIError[] }
   | { type: "stream-finished"; id: number }
-  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; source?: string; fields: PanelField[]; tools: ToolActivity[] }
+  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; source?: string; theme?: Theme; fields: PanelField[]; tools: ToolActivity[] }
   | { type: "to-assistant"; action: AssistantAction }
   | { type: "settings"; settings: EndpointSettings; saved: boolean }
   | { type: "status"; text: string; error: boolean; id?: number };
@@ -81,6 +82,7 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
     case "get-settings": return true;
+    case "set-theme": return hasSession && hasTheme;
     case "apply-patch": return hasSession && hasSource;
     case "retry-tool": return hasSession && "statement" in value && typeof value.statement === "string";
     case "edit-field":

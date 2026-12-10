@@ -58,6 +58,7 @@ function publishState() {
     type: "canvas-state", session: view ? surface?.program?.id ?? null : null,
     fields: view?.fields ?? [], state: view?.state ?? {}, tools: view?.tools ?? [],
     source: view ? surface?.program?.source : undefined,
+    theme: view ? surface?.theme : undefined,
   });
 }
 
@@ -311,6 +312,16 @@ figma.ui.onmessage = (message: unknown) => {
         const program = surface?.program;
         if (surface && program?.id === message.session && stream?.page.id !== page.id) {
           await activate(page, surface, program, () => program.retryTool(message.statement));
+        }
+        break;
+      }
+      case "set-theme": {
+        const page = figma.currentPage;
+        const surface = pages.get(page.id);
+        const program = surface?.program;
+        if (surface && program?.id === message.session && stream?.page.id !== page.id) {
+          surface.theme = message.theme;
+          await redraw(page, surface, program);
         }
         break;
       }
