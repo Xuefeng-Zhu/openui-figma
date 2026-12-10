@@ -5,7 +5,6 @@ type Parent = NativeFrame | NativePage;
 interface Mounted {
   node: NativeNode;
   signature?: string;
-  view: View;
   children: Map<string, Mounted>;
 }
 
@@ -152,7 +151,6 @@ export function reconcile(
   parent: Parent,
   previous: Map<string, Mounted>,
   views: View[],
-  preserveMissing = false,
   actions?: Map<string, Activation>,
 ): Map<string, Mounted> {
   const occurrences = new Map<string, number>();
@@ -164,17 +162,6 @@ export function reconcile(
   }
 
   const entries = [...order.entries()];
-  if (preserveMissing) {
-    let previousIndex = 0;
-    for (const [key, mounted] of previous) {
-      // A partial definition can make lang-core omit a reference for one or more chunks.
-      if (!order.has(key) && !mounted.node.removed && mounted.view.kind === "frame" && mounted.view.pending) {
-        entries.splice(previousIndex, 0, [key, mounted.view]);
-      }
-      previousIndex++;
-    }
-  }
-
   // Leave unrelated page content in place.
   let start = 0;
   if (parent.type === "PAGE") {
@@ -188,7 +175,7 @@ export function reconcile(
     let mounted = previous.get(key);
     if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
       if (mounted && !mounted.node.removed) mounted.node.remove();
-      mounted = { node: create(api, view), children: new Map(), view };
+      mounted = { node: create(api, view), children: new Map() };
     }
     if (parent.children[start + index]?.id !== mounted.node.id) {
       parent.insertChild(start + index, mounted.node);
@@ -196,9 +183,8 @@ export function reconcile(
     applyStyle(api, mounted, view);
     if (mounted.node.type === "FRAME" && view.kind === "frame") {
       if (view.activate) actions?.set(mounted.node.id, view.activate);
-      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, preserveMissing, actions);
+      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions);
     }
-    mounted.view = view;
     next.set(key, mounted);
   });
   for (const [key, mounted] of previous) {

@@ -14,12 +14,12 @@ function frames(nodes: readonly MockScene[], id: string): MockFrame[] {
     : []);
 }
 
-test("forward refs are reserved in order, survive a partial definition, and reuse their frame twice", async () => {
+test("unresolved references are omitted and late arrivals retain referenced and inline siblings", async () => {
   const figma = new FigmaMock();
   const renderer = new FigmaRenderer(figma);
   const stream = createProgramStream();
   const parts = [
-    "Here is the layout\n```openui\nroot = Stack([fixed, later, fixed, later])\nfixed = TextContent(\"Present\")\n",
+    "Here is the layout\n```openui\nroot = Stack([fixed, later, fixed, later, TextContent(\"Inline\")])\nfixed = TextContent(\"Present\")\n",
     "later = Card(",
     "[TextContent(\"Here\")])\n```",
   ];
@@ -29,22 +29,25 @@ test("forward refs are reserved in order, survive a partial definition, and reus
   }
 
   await push(parts[0]);
-  const pending = frames(figma.currentPage.children, "later");
   const fixed = frames(figma.currentPage.children, "fixed");
-  expect(pending.map((node) => node.name)).toEqual(["Pending · later", "Pending · later"]);
+  expect(frames(figma.currentPage.children, "later")).toEqual([]);
   expect(fixed).toHaveLength(2);
   const root = frames(figma.currentPage.children, "root")[0];
-  expect(root.children).toEqual([fixed[0], pending[0], fixed[1], pending[1]]);
+  const inline = root.children[2];
+  expect(root.children).toEqual([fixed[0], fixed[1], inline]);
 
   await push(parts[1]);
-  expect(frames(figma.currentPage.children, "later")).toEqual(pending);
-  expect(root.children).toEqual([fixed[0], pending[0], fixed[1], pending[1]]);
+  expect(root.children).toEqual([fixed[0], fixed[1], inline]);
   await push(parts[2]);
+  const later = root.children.filter((node) => node.getPluginData("statementId") === "later");
+  expect(later.map((node) => node.name)).toEqual(["Card · later", "Card · later"]);
+  expect(root.children).toEqual([fixed[0], later[0], fixed[1], later[1], inline]);
   const created = figma.stats.created;
-  await renderer.render(stream.end().root);
-  expect(root.children).toEqual([fixed[0], pending[0], fixed[1], pending[1]]);
-  expect(pending.map((node) => node.name)).toEqual(["Card · later", "Card · later"]);
-  expect(figma.stats).toMatchObject({ created, removed: 2 });
+  const final = stream.end();
+  expect(final).toEqual(evaluateProgram(parts.join("")));
+  await renderer.render(final.root);
+  expect(root.children).toEqual([fixed[0], later[0], fixed[1], later[1], inline]);
+  expect(figma.stats).toMatchObject({ created, removed: 0 });
 
   const batch = new FigmaMock();
   await new FigmaRenderer(batch).render(evaluateProgram(parts.join("")).root);

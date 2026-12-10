@@ -36,7 +36,7 @@ export class FigmaRenderer {
         frame("canvas", children, { fill: palette.canvas, padding: 24, radius: 16 }, "OpenUI"),
       ] : [];
       this.activations.clear();
-      this.layers = reconcile(this.api, this.page, this.layers, views, streaming, this.activations);
+      this.layers = reconcile(this.api, this.page, this.layers, views, this.activations);
       return this.canvas;
     });
     this.pending = update.then(() => undefined, () => undefined);

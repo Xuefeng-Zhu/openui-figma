@@ -1,6 +1,5 @@
 import type { ElementNode } from "@openuidev/lang-core";
 
-export const pendingComponent = "OpenUIFigmaPendingRef";
 export const statementKey = "statementId";
 export type Theme = "light" | "dark";
 
@@ -56,7 +55,6 @@ export interface FrameLayer extends Layer {
   style: FrameStyle;
   children: View[];
   statementId?: string;
-  pending?: boolean;
   activate?: Activation;
 }
 
@@ -131,10 +129,9 @@ export function vector(key: string, path: string, stroke?: RGB, fill?: RGB, stro
 
 export function elementFrame(key: string, element: ElementNode, children: View[], style: FrameStyle): FrameLayer {
   const id = element.statementId ?? element.componentId;
-  const type = element.typeName === pendingComponent ? "Pending" : element.typeName;
+  const type = element.typeName;
   return {
     ...frame(key, children, style, id ? `${type} · ${id}` : type),
     statementId: element.statementId ?? element.componentId?.split(".")[0],
-    pending: element.typeName === pendingComponent,
   };
 }

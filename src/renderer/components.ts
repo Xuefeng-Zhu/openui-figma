@@ -3,7 +3,7 @@ import type { DefaultComponent } from "../default-library";
 import { chartView } from "./charts";
 import { clamp, elements, list, number, record, text } from "./values";
 import {
-  elementFrame, ellipse, frame, label, nativeImage, pendingComponent, rect,
+  elementFrame, ellipse, frame, label, nativeImage, rect,
   type Activation, type FrameStyle, type Palette, type View,
 } from "./view";
 
@@ -510,11 +510,6 @@ export function componentView(
   actions?: ReadonlyMap<ElementNode, Activation>,
 ): View {
   const ui = componentBuilder(element, key, palette, state, actions);
-  if (element.typeName === pendingComponent) {
-    return ui.render([label("Status", "Loading…", palette.secondary, { size: 12 })], {
-      width: 130, padding: 10, fill: palette.muted, radius: 8,
-    });
-  }
   if (isDefaultComponent(element.typeName)) return builders[element.typeName](ui);
   const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
   return ui.render(children);
