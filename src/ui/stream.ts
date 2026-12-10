@@ -9,18 +9,19 @@ export async function streamProgram(
   tokens: AsyncIterable<string>,
   controller: AbortController,
   send: (message: PanelMessage) => void,
-  spec?: LibraryDescription,
+  options: { spec?: LibraryDescription; patchSession?: number } = {},
 ): Promise<{ source: string; error?: string }> {
-  const parser = createProgramStream(spec);
+  const { spec, patchSession } = options;
+  const parser = patchSession === undefined ? createProgramStream(spec) : undefined;
   let source = "";
   let pending = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failure: string | undefined;
-  send({ type: "stream-start", id, theme });
+  send({ type: "stream-start", id, theme, ...(patchSession === undefined ? {} : { patchSession }) });
 
   function flush(publish: boolean) {
     timer = undefined;
-    if (!pending) return;
+    if (!pending || !parser) return;
     try {
       const { root, errors } = parser.push(pending);
       if (publish) send({ type: "stream-preview", id, root, diagnostics: errors });
@@ -39,8 +40,10 @@ export async function streamProgram(
     for await (const chunk of tokens) {
       if (controller.signal.aborted) break;
       source += chunk;
-      pending += chunk;
-      timer ??= setTimeout(() => flush(true), 80);
+      if (parser) {
+        pending += chunk;
+        timer ??= setTimeout(() => flush(true), 80);
+      }
     }
   } catch (error) {
     if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "The stream failed.";

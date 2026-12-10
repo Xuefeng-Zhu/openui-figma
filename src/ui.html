@@ -78,6 +78,7 @@
       <textarea id="prompt" placeholder="Design a dashboard for a product launch…" required></textarea>
       <div class="controls">
         <button id="generate" type="submit">Generate</button>
+        <button id="generate-patch" class="secondary" type="button" disabled>Edit canvas</button>
         <button id="cancel" class="secondary" type="button" disabled>Cancel</button>
         <label class="theme" for="theme">Canvas theme
           <select id="theme">
@@ -115,7 +116,10 @@
 header = CardHeader("Project overview", "A native Figma preview")
 message = TextContent("Paste an OpenUI program to render it here.")
 actions = Buttons([Button("Open report"), Button("Later", null, "secondary")])</textarea>
-        <div class="controls"><button id="submit" type="submit">Render</button></div>
+        <div class="controls">
+          <button id="submit" type="submit">Render</button>
+          <button id="apply-patch" class="secondary" type="button" disabled>Apply patch</button>
+        </div>
       </form>
     </details>
   </main>

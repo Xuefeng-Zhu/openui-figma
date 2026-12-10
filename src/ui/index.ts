@@ -26,6 +26,8 @@ const diagnostics = field<HTMLUListElement>("diagnostics");
 const settingsStatus = field<HTMLElement>("settings-status");
 const generate = field<HTMLButtonElement>("generate");
 const submit = field<HTMLButtonElement>("submit");
+const edit = field<HTMLButtonElement>("generate-patch");
+const apply = field<HTMLButtonElement>("apply-patch");
 const cancel = field<HTMLButtonElement>("cancel");
 const gallery = field("examples");
 const newPage = field<HTMLButtonElement>("new-page");
@@ -50,6 +52,8 @@ const exampleButtons = recordings.map((recording) => {
   });
   return button;
 });
+let canvasSession: number | null = null;
+let canvasSource: string | undefined;
 let librarySpec: FigmaLibrarySpec | undefined;
 let toolSpecs: ToolSpec[] = [];
 let active: AbortController | undefined;
@@ -71,6 +75,7 @@ function status(text: string, error = false) {
 
 function updateControls() {
   generate.disabled = submit.disabled = !!active || finalizing || rendering;
+  edit.disabled = apply.disabled = generate.disabled || canvasSession === null;
   cancel.disabled = !active || active.signal.aborted;
   for (const button of [...exampleButtons, newPage, atSelection, clear, detach]) {
     button.disabled = generate.disabled;
@@ -98,7 +103,7 @@ field("settings").addEventListener("submit", (event) => {
   }
 });
 
-async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterable<string>) {
+async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterable<string>, patchSession?: number) {
   if (active || finalizing || rendering) return;
   const controller = new AbortController();
   active = controller;
@@ -106,8 +111,8 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   status(label);
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
-    tokens(controller.signal), controller, send, librarySpec);
-  if (result.source) source.value = result.source;
+    tokens(controller.signal), controller, send, { spec: librarySpec, patchSession });
+  if (result.source && patchSession === undefined) source.value = result.source;
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
     status(result.error ?? "Stream cancelled.", !!result.error);
@@ -128,6 +133,17 @@ async function submitTurn(content: string, previous: ChatMessage[]) {
     conversations.set(answer, history);
   }
 }
+
+edit.addEventListener("click", () => {
+  const change = prompt.value.trim();
+  if (!change || canvasSession === null || canvasSource === undefined) return;
+  const turn: ChatMessage[] = [
+    { role: "assistant", content: canvasSource },
+    { role: "user", content: change },
+  ];
+  const system = promptForLibrary(librarySpec, { editMode: true, ...(toolSpecs.length ? { tools: toolSpecs } : {}) });
+  void play("Streaming patch…", (signal) => chatTokens(readSettings(), turn, signal, undefined, system), canvasSession);
+});
 
 function continueChat(action: AssistantAction) {
   if (active || finalizing || rendering) {
@@ -162,6 +178,13 @@ function render(placement: RenderPlacement) {
   status("Rendering…");
   send({ type: "render", source: source.value, theme: theme.value === "dark" ? "dark" : "light", placement });
 }
+
+apply.addEventListener("click", () => {
+  if (active || finalizing || rendering || canvasSession === null || !source.value.trim()) return;
+  rendering = true;
+  updateControls();
+  send({ type: "apply-patch", session: canvasSession, source: source.value });
+});
 
 function canvasCommand(command: "clear" | "detach") {
   if (active || finalizing || rendering) return;
@@ -202,7 +225,13 @@ window.addEventListener("message", (event) => {
       }
       return item;
     }));
+  } else if (message?.type === "program-source") {
+    source.value = message.source;
+    history = [];
   } else if (message?.type === "canvas-state") {
+    canvasSession = message.session;
+    canvasSource = message.source;
+    updateControls();
     showState(message);
     showTools(message);
   } else if (message?.type === "to-assistant") {

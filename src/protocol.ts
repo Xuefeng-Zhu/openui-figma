@@ -46,20 +46,22 @@ export type RenderPlacement = "current" | "new-page" | "selection";
 
 export type PanelMessage =
   | { type: "get-settings" }
+  | { type: "apply-patch"; session: number; source: string }
   | { type: "retry-tool"; session: number; statement: string }
   | { type: "edit-field"; session: number; field: string; value: FieldValue }
   | { type: "save-settings"; settings: EndpointSettings }
   | { type: "render"; source: string; theme: Theme; placement?: RenderPlacement }
   | { type: "canvas-command"; command: "clear" | "detach" }
-  | { type: "stream-start"; id: number; theme: Theme }
+  | { type: "stream-start"; id: number; theme: Theme; patchSession?: number }
   | { type: "stream-preview"; id: number; root: ElementNode | null; diagnostics?: OpenUIError[] }
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
   | { type: "library"; spec: FigmaLibrarySpec; tools: ToolSpec[] }
+  | { type: "program-source"; source: string }
   | { type: "diagnostics"; errors: OpenUIError[] }
   | { type: "stream-finished"; id: number }
-  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[]; tools: ToolActivity[] }
+  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; source?: string; fields: PanelField[]; tools: ToolActivity[] }
   | { type: "to-assistant"; action: AssistantAction }
   | { type: "settings"; settings: EndpointSettings; saved: boolean }
   | { type: "status"; text: string; error: boolean; id?: number };
@@ -79,6 +81,7 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
     case "get-settings": return true;
+    case "apply-patch": return hasSession && hasSource;
     case "retry-tool": return hasSession && "statement" in value && typeof value.statement === "string";
     case "edit-field":
       return hasSession &&
@@ -90,7 +93,9 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
         value.placement === "current" || value.placement === "new-page" || value.placement === "selection");
     case "canvas-command":
       return "command" in value && (value.command === "clear" || value.command === "detach");
-    case "stream-start": return hasId && hasTheme;
+    case "stream-start":
+      return hasId && hasTheme && (!("patchSession" in value) ||
+        (typeof value.patchSession === "number" && Number.isSafeInteger(value.patchSession)));
     case "stream-preview":
       return hasId && (!("diagnostics" in value) || Array.isArray(value.diagnostics)) &&
       "root" in value && (value.root === null || (typeof value.root === "object" &&

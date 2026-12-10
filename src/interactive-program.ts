@@ -1,4 +1,4 @@
-import { ACTION_STEPS, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { ACTION_STEPS, mergeStatements, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
@@ -32,14 +32,26 @@ export class InteractiveProgram {
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
 
   constructor(
-    readonly id: number, readonly source: string, onAction: (event: ActionEvent) => void,
+    readonly id: number, private currentSource: string, onAction: (event: ActionEvent, source: string) => void,
     library = new FigmaLibrary(),
   ) {
     this.runtime = createRendererRuntime({
       library: library.toRuntimeLibrary(),
       toolProvider: () => library.getToolProvider(),
-      callbacks: () => ({ onAction: (event) => { if (this.mounted) onAction(event); }, onError: (errors) => { this.errors = errors; } }),
+      callbacks: () => ({ onAction: (event) => { if (this.mounted) onAction(event, this.source); }, onError: (errors) => { this.errors = errors; } }),
     });
+  }
+
+  get source(): string {
+    return this.currentSource;
+  }
+
+  applyPatch(patch: string): boolean {
+    const base = mergeStatements("", this.currentSource);
+    const merged = mergeStatements(base, patch);
+    if (merged === base) return false;
+    this.currentSource = merged;
+    return true;
   }
 
   mount(onChange: () => void) {

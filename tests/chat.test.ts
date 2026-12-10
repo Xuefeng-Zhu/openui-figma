@@ -85,3 +85,19 @@ test("batches token bursts, sends preview while waiting, and cancels with the pa
     vi.useRealTimers();
   }
 });
+
+test("patch streaming buffers the full edit without publishing a preview program", async () => {
+  const sent: PanelMessage[] = [];
+  async function* reply() {
+    yield 'title = TextContent("';
+    yield 'Replacement")';
+  }
+  const result = await streamProgram(23, "dark", reply(), new AbortController(), (message) => sent.push(message), {
+    patchSession: 8,
+  });
+  expect(sent).toEqual([
+    { type: "stream-start", id: 23, theme: "dark", patchSession: 8 },
+    { type: "stream-end", id: 23, source: 'title = TextContent("Replacement")', outcome: "complete" },
+  ]);
+  expect(result.source).toBe('title = TextContent("Replacement")');
+});

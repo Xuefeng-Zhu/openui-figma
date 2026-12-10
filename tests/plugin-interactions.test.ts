@@ -409,3 +409,62 @@ outcome = TextContent("Mutation " + record.status)`;
   expect(serialize([canvas()])).toContain("Mutation success");
   expect(layer(canvas(), "save")).toBe(save);
 });
+
+test("completed patches merge into the live view and retain edited fields, query results and node IDs", async () => {
+  const load = vi.fn(async () => "Cached result");
+  const { send, events, canvas, state, select } = await plugin((library) =>
+    library.setToolProvider({ load }));
+  const initial = `Here is the starting UI.
+\`\`\`openui
+$note = "default"
+root = Stack([summary, title, input, remove, next])
+report = Query("load", {}, "Waiting")
+summary = TextContent(report)
+title = TextContent("Original title")
+input = Input("Note", null, null, null, $note)
+remove = TextContent("Remove this")
+next = Button("Continue", @ToAssistant("Continue"))
+\`\`\``;
+  await send({ type: "render", theme: "dark", source: initial });
+  const session = state().session!;
+  await vi.waitFor(() => expect(serialize([canvas()])).toContain("Cached result"));
+  const retained = canvas();
+  const input = layer(retained, "input");
+  const summary = layer(retained, "summary");
+  const oldTitle = layer(retained, "title");
+  const removed = layer(retained, "remove");
+  await send({ type: "edit-field", session, field: state().fields[0].id, value: "Live value" });
+
+  await send({ type: "stream-start", id: 32, theme: "dark", patchSession: session });
+  await send({ type: "stream-preview", id: 32, root: createProgramStream().push('root = TextContent("Ignored preview")').root });
+  expect(canvas()).toBe(retained);
+  expect(serialize([oldTitle])).toContain("Original title");
+  await send({ type: "stream-end", id: 32, source: 'title = TextContent("Unfinished turn")', outcome: "cancelled" });
+  expect(state().session).toBe(session);
+  expect(serialize([oldTitle])).toContain("Original title");
+
+  const patch = 'Here are the changes.\n```openui\ntitle = TextContent("Updated title")\nremove = null\n$note = null\n```';
+  await send({ type: "stream-start", id: 33, theme: "dark", patchSession: session });
+  await send({ type: "stream-end", id: 33, source: patch, outcome: "complete" });
+  expect(state().session).toBe(session);
+  expect(state().state.$note).toBe("Live value");
+  expect(canvas()).toBe(retained);
+  expect(layer(retained, "input")).toBe(input);
+  expect(layer(retained, "summary")).toBe(summary);
+  expect(layer(retained, "title")).toBe(oldTitle);
+  expect(removed.removed).toBe(true);
+  expect(serialize([retained])).toContain("Updated title");
+  expect(serialize([retained])).toContain("Cached result");
+  expect(load).toHaveBeenCalledTimes(1);
+
+  await send({
+    type: "apply-patch", session,
+    source: 'root = Stack([summary, input, title, next, appended])\nappended = TextContent("Manual patch")',
+  });
+  expect(layer(retained, "input")).toBe(input);
+  expect(serialize([retained])).toContain("Manual patch");
+  const merged = events.filter((event) => event.type === "program-source").at(-1)!.source;
+  expect(merged).not.toMatch(/\$note\s*=|remove\s*=/);
+  await select(layer(retained, "next"));
+  expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source: merged }) }));
+});

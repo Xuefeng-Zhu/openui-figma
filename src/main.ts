@@ -19,7 +19,7 @@ interface Surface {
 const api: FigmaAPI = figma;
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
-let stream: { id: number; page: NativePage; theme: Theme; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
+let stream: { id: number; page: NativePage; theme: Theme; patchSession?: number; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
 let pending = Promise.resolve();
 let nextSession = 0;
 let selectionPage = figma.currentPage.id;
@@ -57,6 +57,7 @@ function publishState() {
   post({
     type: "canvas-state", session: view ? surface?.program?.id ?? null : null,
     fields: view?.fields ?? [], state: view?.state ?? {}, tools: view?.tools ?? [],
+    source: view ? surface?.program?.source : undefined,
   });
 }
 
@@ -135,7 +136,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   }
 
   let surface: Surface | undefined;
-  const program = new InteractiveProgram(++nextSession, source, (event) => handleAction(source, event), pluginLibrary);
+  const program = new InteractiveProgram(++nextSession, source, (event, currentSource) => handleAction(currentSource, event), pluginLibrary);
   program.mount(() => { if (surface) scheduleUpdate(page, surface, program); });
   const view = program.render();
   const detail = view.errors[0]?.message;
@@ -192,6 +193,24 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   const success = newPage ? "Rendered on a new OpenUI page." :
     origin ? "Rendered at the selection." : "Rendered on the current page.";
   report(detail ? `Rendered with ${count} issue${count === 1 ? "" : "s"}. ${detail}` : success, !!detail, id);
+}
+
+async function applyPatch(page: NativePage, session: number, source: string, id?: number) {
+  const surface = pages.get(page.id);
+  const program = surface?.program;
+  if (!surface || program?.id !== session) {
+    report("Render a program on this page before applying a patch.", true, id);
+    return;
+  }
+  if (!program.applyPatch(source)) {
+    report("The patch contains no changes to apply.", false, id);
+    return;
+  }
+  surface.rejectedDiagnostics = undefined;
+  await redraw(page, surface, program);
+  if (page.id === figma.currentPage.id) post({ type: "program-source", source: program.source });
+  const issues = surface.view?.errors.filter(({ source }) => source === "parser" || source === "runtime").length ?? 0;
+  report(issues ? `Applied patch with ${issues} issue${issues === 1 ? "" : "s"}.` : "Patch applied.", !!issues, id);
 }
 
 function canvasCommand(command: "clear" | "detach") {
@@ -273,6 +292,10 @@ figma.ui.onmessage = (message: unknown) => {
         if (stream) report("Finish the current stream before changing the canvas.", true);
         else canvasCommand(message.command);
         break;
+      case "apply-patch":
+        if (stream) report("Finish the current stream before applying a patch.", true);
+        else await applyPatch(figma.currentPage, message.session, message.source);
+        break;
       case "retry-tool": {
         const page = figma.currentPage;
         const surface = pages.get(page.id);
@@ -292,11 +315,11 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "stream-start":
-        stream = { id: message.id, page: figma.currentPage, theme: message.theme, showedPreview: false, diagnostics: [] };
+        stream = { id: message.id, page: figma.currentPage, theme: message.theme, ...(message.patchSession === undefined ? {} : { patchSession: message.patchSession }), showedPreview: false, diagnostics: [] };
         publishState();
         break;
       case "stream-preview": {
-        if (!stream || stream.id !== message.id) break;
+        if (!stream || stream.id !== message.id || stream.patchSession !== undefined) break;
         const { page, theme } = stream;
         stream.diagnostics = message.diagnostics ?? [];
         if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: stream.diagnostics });
@@ -309,10 +332,13 @@ figma.ui.onmessage = (message: unknown) => {
       }
       case "stream-end": {
         if (!stream || stream.id !== message.id) break;
-        const { page, theme, showedPreview } = stream;
+        const { page, theme, showedPreview, patchSession } = stream;
         stream = undefined;
         try {
-          if (message.source.trim()) {
+          if (patchSession !== undefined) {
+            publishState();
+            if (message.outcome === "complete") await applyPatch(page, patchSession, message.source, message.id);
+          } else if (message.source.trim()) {
             await renderSource(page, message.source, theme, { id: message.id, showedPreview });
           } else {
             publishState();

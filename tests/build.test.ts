@@ -69,6 +69,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       settings: { addEventListener() {} },
       chat: { addEventListener: (_event: string, handler: typeof submit) => { startChat = handler; } },
       prompt: {},
+      "apply-patch": { addEventListener() {} }, "generate-patch": { addEventListener() {} },
       generate: {}, cancel: { addEventListener() {} },
       render: { addEventListener: (_event: string, handler: (event: { preventDefault(): void }) => void) => { submit = handler; } },
       program: { value: source },
