@@ -9,18 +9,19 @@ export function statePanel(
 ) {
   let session: number | null = null;
   let layout = "";
-  let controls = new Map<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>();
+  type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  let controls = new Map<string, { control: Control; error: HTMLElement }>();
 
   return (message: CanvasState) => {
     session = message.session;
-    const configuration = JSON.stringify(message.fields.map(({ value: _value, ...field }) => field));
+    const configuration = JSON.stringify(message.fields.map(({ value: _value, error: _error, ...field }) => field));
     if (configuration !== layout) {
       layout = configuration;
       controls = new Map();
-      const rows = message.fields.map((field) => {
-        const row = document.createElement("label");
-        row.className = field.type === "checkbox" ? "checkbox-field" : "field";
-        let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+      const rows = message.fields.map((field, index) => {
+        const row = document.createElement("div");
+        row.className = "field";
+        let control: Control;
         if (field.type === "select") {
           const select = document.createElement("select");
           const empty = document.createElement("option");
@@ -50,16 +51,33 @@ export function statePanel(
           const value = field.type === "checkbox" ? (control as HTMLInputElement).checked : control.value;
           send({ type: "edit-field", session, field: field.id, value });
         });
-        controls.set(field.id, control);
-        if (field.type === "checkbox") row.append(control, field.label);
-        else row.append(field.label, control);
+        const label = document.createElement("label");
+        label.textContent = field.label;
+        label.htmlFor = control.id = `canvas-field-${index}`;
+        const error = document.createElement("div");
+        error.id = `${control.id}-error`;
+        error.className = "field-error";
+        error.setAttribute("aria-live", "polite");
+        controls.set(field.id, { control, error });
+        if (field.type === "checkbox") {
+          label.className = "checkbox-field";
+          label.prepend(control);
+        }
+        row.append(label);
+        if (field.type !== "checkbox") row.append(control);
+        row.append(error);
         return row;
       });
       container.replaceChildren(...rows);
     }
-    for (const { id, type, value } of message.fields) {
-      const control = controls.get(id);
-      if (!control) continue;
+    for (const { id, type, value, error } of message.fields) {
+      const entry = controls.get(id);
+      if (!entry) continue;
+      const { control, error: message } = entry;
+      message.textContent = error ?? "";
+      control.setAttribute("aria-invalid", String(!!error));
+      if (error) control.setAttribute("aria-describedby", message.id);
+      else control.removeAttribute("aria-describedby");
       if (type === "checkbox") (control as HTMLInputElement).checked = value === true;
       else if (type === "select" || control !== document.activeElement) control.value = String(value);
     }

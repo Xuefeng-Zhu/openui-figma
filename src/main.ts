@@ -80,7 +80,7 @@ function handleAction(source: string, event: ActionEvent) {
 async function redraw(page: NativePage, surface: Surface, program: InteractiveProgram) {
   if (surface.program !== program || stream?.page.id === page.id || page.removed) return;
   const view = program.render();
-  await surface.renderer.render(view.root, { theme: surface.theme, actions: view.actions });
+  await surface.renderer.render(view.root, { theme: surface.theme, actions: view.actions, fieldErrors: view.fieldErrors });
   const previousError = surface.view?.errors[0]?.message;
   surface.view = view;
   if (page.id === figma.currentPage.id) {
@@ -139,7 +139,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   surface = surfaceFor(page);
   let canvas;
   try {
-    canvas = await surface.renderer.render(view.root, { theme, actions: view.actions });
+    canvas = await surface.renderer.render(view.root, { theme, actions: view.actions, fieldErrors: view.fieldErrors });
     if (canvas) {
       canvas.setPluginData(canvasKey, "1");
       if (origin) {

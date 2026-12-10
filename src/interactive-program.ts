@@ -1,5 +1,6 @@
 import type { ActionEvent, OpenUIError } from "@openuidev/lang-core";
 import { createRendererRuntime, type ToolProviderInput } from "@openuidev/lang-core/runtime";
+import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
 import type { FieldValue } from "./protocol";
@@ -15,6 +16,7 @@ export class InteractiveProgram {
   private readonly runtime;
   private unsubscribe?: () => void;
   private errors: OpenUIError[] = [];
+  private readonly validation: FormValidation = { edited: new Set(), submitted: new Set() };
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
 
   constructor(
@@ -43,10 +45,10 @@ export class InteractiveProgram {
     this.runtime.commit();
     const { tree: { root }, view } = this.runtime.render(this.source, false);
     this.runtime.commit();
-    const display = root && prepareInteractions(root, view);
+    const display = root && prepareInteractions(root, view, this.validation);
     this.edits = display?.edits ?? new Map();
     return {
-      root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [],
+      root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
       state: view.store.getSnapshot(), errors: this.errors,
     };
   }

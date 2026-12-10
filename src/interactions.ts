@@ -1,7 +1,8 @@
 import {
-  isElementNode, resolveStateField, stripReactiveAssign, type ActionPlan, type ElementNode,
+  isElementNode, parseStructuredRules, resolveStateField, stripReactiveAssign, type ActionPlan, type ElementNode,
 } from "@openuidev/lang-core";
 import type { RendererView } from "@openuidev/lang-core/runtime";
+import { fieldError, isSubmission, type FormValidation } from "./form-validation";
 import type { FieldValue, PanelField } from "./protocol";
 import { clamp, elements, list, number, record, text } from "./renderer/values";
 import type { Activation } from "./renderer/view";
@@ -18,15 +19,12 @@ const groups = new Map<string, { key: string; label: string; multiple?: boolean 
   OptionCards: { key: "value", label: "title", multiple: true },
 }));
 
-export function prepareInteractions(root: ElementNode, view: RendererView) {
+export function prepareInteractions(root: ElementNode, view: RendererView, validation: FormValidation) {
   const actions = new Map<ElementNode, Activation>();
   const edits = new Map<string, Edit>();
   const fields: PanelField[] = [];
-
-  function register(panel: PanelField, edit: Edit) {
-    fields.push(panel);
-    edits.set(panel.id, edit);
-  }
+  const fieldErrors = new Map<ElementNode, string>();
+  const invalidForms = new Set<string | undefined>();
 
   function visit(value: unknown, path: string, form?: string, caption?: string): unknown {
     if (Array.isArray(value)) return value.map((child, index) => visit(child, `${path}/${index}`, form, caption));
@@ -53,7 +51,13 @@ export function prepareInteractions(root: ElementNode, view: RendererView) {
 
     if (typeName === "Button" || typeName === "IconButton") {
       const action = raw.action as ActionPlan | undefined;
-      actions.set(node, () => view.triggerAction(text(raw.label ?? raw.name), form, action ?? undefined));
+      actions.set(node, () => {
+        if (isSubmission(raw.variant, action)) {
+          validation.submitted.add(form);
+          if (invalidForms.has(form)) return;
+        }
+        return view.triggerAction(text(raw.label ?? raw.name), form, action ?? undefined);
+      });
     } else if (typeName === "Tabs") {
       const items = elements(props.items);
       const key = `Tabs/${value.statementId ?? value.componentId ?? path}`;
@@ -68,10 +72,23 @@ export function prepareInteractions(root: ElementNode, view: RendererView) {
         ["Input", "TextArea", "DatePicker", "Slider"].includes(typeName))) {
       const name = raw.name;
       const label = caption || name;
-      const field = resolveStateField(name, raw.value, view.store, view.evaluationContext,
+      const stateField = resolveStateField(name, raw.value, view.store, view.evaluationContext,
         (key) => view.getFieldValue(form, key),
         (key, next) => view.setFieldValue(form, typeName.toLowerCase(), key, next));
+      const key = JSON.stringify([form ?? null, name]);
+      const field: Field = {
+        ...stateField,
+        setValue(next) {
+          validation.edited.add(key);
+          stateField.setValue(next);
+        },
+      };
       props.value = field.value ?? raw.defaultValue;
+      const firstField = fields.length;
+      function register(panel: PanelField, edit: Edit) {
+        fields.push(panel);
+        edits.set(panel.id, edit);
+      }
       const group = groups.get(typeName);
       if (group) {
         const items = elements(props.items);
@@ -111,11 +128,19 @@ export function prepareInteractions(root: ElementNode, view: RendererView) {
       } else {
         inputFields(typeName, raw, path, label, props.value, field, register);
       }
+      const error = fieldError(props.value, parseStructuredRules(props.rules));
+      if (error) {
+        invalidForms.add(form);
+        if (validation.edited.has(key) || validation.submitted.has(form)) {
+          fieldErrors.set(node, error);
+          if (fields.length > firstField) fields[firstField].error = error;
+        }
+      }
     }
     return node;
   }
 
-  return { root: visit(root, "root") as ElementNode, actions, fields, edits };
+  return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors };
 }
 
 function inputFields(

@@ -1,14 +1,13 @@
 import type { ElementNode } from "@openuidev/lang-core";
 import type { FigmaAPI, NativeFrame, NativePage } from "../figma-api";
 import type { FigmaLibrary } from "../figma-library";
-import { componentView } from "./components";
+import { componentView, type ComponentOptions } from "./components";
 import { loadFonts, reconcile } from "./reconcile";
 import { frame, themes, type Activation, type Theme } from "./view";
 
-export interface RenderOptions {
+export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors"> {
   theme?: Theme;
   streaming?: boolean;
-  actions?: ReadonlyMap<ElementNode, Activation>;
 }
 
 export class FigmaRenderer {
@@ -31,12 +30,12 @@ export class FigmaRenderer {
     return this.activations.get(nodeId);
   }
 
-  render(root: ElementNode | null, { theme = "light", streaming = false, actions }: RenderOptions = {}): Promise<NativeFrame | null> {
+  render(root: ElementNode | null, { theme = "light", streaming = false, ...components }: RenderOptions = {}): Promise<NativeFrame | null> {
     const update = this.pending.then(async () => {
       if (streaming && !root) return null;
       const palette = themes[theme];
       if (root) await loadFonts(this.api);
-      const children = root ? [componentView(root, root.statementId ?? root.componentId ?? "root", palette, undefined, actions, this.library)] : [];
+      const children = root ? [componentView(root, root.statementId ?? root.componentId ?? "root", palette, undefined, { ...components, library: this.library })] : [];
       const views = root ? [
         frame("canvas", children, { fill: palette.canvas, padding: 24, radius: 16 }, "OpenUI"),
       ] : [];

@@ -77,9 +77,7 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   expect(confirmation.visible).toBe(false);
   await send({ type: "edit-field", session, field: field.id, value: "" });
   await select(save);
-  expect(events).toContainEqual(expect.objectContaining({
-    type: "status", error: true, text: expect.stringContaining("Enter a workspace name"),
-  }));
+  expect(state().fields.find(({ id }) => id === field.id)?.error).toContain("required");
   expect(state().state.$saved).toBe(false);
   await send({ type: "edit-field", session, field: field.id, value: "New Workspace" });
   await select();
@@ -92,7 +90,7 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   });
   expect(canvas()).toBe(original);
   expect(layer(canvas(), "monthly")).toBe(monthly);
-  expect(figma.stats).toMatchObject({ created: initialNodes, removed: 0 });
+  expect(figma.stats).toMatchObject({ created: initialNodes + 1, removed: 1 });
 });
 
 test("tab selection retains panel layers and buttons dispatch ToAssistant and OpenUrl", async () => {
@@ -290,4 +288,52 @@ test("the panel receives diagnostic codes, statement IDs and hints during previe
   expect(layer(canvas(), "valid")).toBe(retained);
   await send({ type: "render", theme: "light", source: 'root = Stack([valid])\nvalid = TextContent("Retained")' });
   expect(latest()).toEqual([]);
+});
+
+test("all nine field rules block the current form and show errors on canvas and panel", async () => {
+  const { send, events, canvas, state, select } = await plugin();
+  const checks = [
+    ["required: true", "", "ok", "required"],
+    ["email: true", "a@b", "a@b.co", "valid email"],
+    ["url: true", "mailto:a@b.co", "https://example.com/", "valid URL"],
+    ["numeric: true", "abc", "12abc", "Must be a number"],
+    ["minLength: 2", "x", "xy", "at least 2 characters"],
+    ["maxLength: 3", "long", "yes", "no more than 3 characters"],
+    ["min: 3", "2", "3", "at least 3"],
+    ["max: 5", "6", "5", "no more than 5"],
+    ['pattern: "^[A-Z]+$"', "aB", "AB", "Invalid format"],
+  ];
+  const declarations = checks.map(([rule], index) => `field${index} = Input("f${index}", null, null, {${rule}})`);
+  const controls = checks.map((_, index) => `FormControl("Field ${index}", field${index})`);
+  await send({ type: "render", theme: "light", source: [
+    "root = Stack([form, unrelated])",
+    `form = Form("demo", Buttons([submit]), [${controls.join(", ")}])`,
+    'submit = Button("Send", @ToAssistant("Submit"))',
+    'unrelated = Form("other", Buttons([]), [FormControl("Other", Input("missing", null, null, {required: true}))])',
+    ...declarations,
+  ].join("\n") });
+  const session = state().session!;
+  const submit = layer(canvas(), "submit");
+  const originalField = layer(canvas(), "field0");
+  const edit = async (index: number, value: string) => {
+    const field = state().fields.find(({ label }) => label === `Field ${index}`)!;
+    await send({ type: "edit-field", session, field: field.id, value });
+  };
+  expect(state().fields.every(({ error }) => !error)).toBe(true);
+  for (const [index, [, invalid]] of checks.entries()) {
+    if (invalid) await edit(index, invalid);
+  }
+  await select(submit);
+  expect(events.some(({ type }) => type === "to-assistant")).toBe(false);
+  for (const [index, [, , , message]] of checks.entries()) {
+    expect(state().fields[index].error).toContain(message);
+    expect(serialize([layer(canvas(), `field${index}`)])).toContain(message);
+  }
+
+  for (const [index, [, , valid]] of checks.entries()) await edit(index, valid);
+  expect(state().fields.every(({ error }) => !error)).toBe(true);
+  expect(layer(canvas(), "field0")).toBe(originalField);
+  await select();
+  await select(submit);
+  expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant" }));
 });

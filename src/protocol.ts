@@ -21,6 +21,7 @@ export interface PanelField {
   label: string;
   type: "text" | "email" | "password" | "number" | "url" | "textarea" | "date" | "select" | "checkbox";
   value: FieldValue;
+  error?: string;
   options?: { value: string; label: string }[];
   min?: number;
   max?: number;

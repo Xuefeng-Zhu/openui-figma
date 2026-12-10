@@ -87,14 +87,23 @@ const icons: Readonly<Record<string, string>> = {
   settings: "⚙", home: "⌂", more: "…", "map-pin": "•",
 };
 
+export interface ComponentOptions {
+  actions?: ReadonlyMap<ElementNode, Activation>;
+  fieldErrors?: ReadonlyMap<ElementNode, string>;
+  library?: FigmaLibrary;
+}
+
 function componentBuilder(
-  element: ElementNode, key: string, palette: Palette, state: ItemState,
-  actions?: ReadonlyMap<ElementNode, Activation>,
-  library?: FigmaLibrary,
+  element: ElementNode, key: string, palette: Palette, state: ItemState, options: ComponentOptions,
 ) {
   const { props, typeName } = element;
   function render(children: View[], style: FrameStyle = {}) {
-    return { ...elementFrame(key, element, children, style), activate: actions?.get(element) };
+    const error = options.fieldErrors?.get(element);
+    if (error) {
+      children = [...children, label("Validation error", error, palette.danger, { size: 12, width: 216 })];
+      style = { ...style, stroke: palette.danger };
+    }
+    return { ...elementFrame(key, element, children, style), activate: options.actions?.get(element) };
   }
   function name(prop: string, fallback = "") {
     return text(props[prop], fallback);
@@ -108,7 +117,7 @@ function componentBuilder(
     function visit(value: unknown, path: string) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
-        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), actions, library));
+        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), options));
       } else if (Array.isArray(value)) {
         value.forEach((item, index) => visit(item, `${path}.${index}`));
       } else {
@@ -509,11 +518,10 @@ function isDefaultComponent(name: string): name is DefaultComponent {
 
 export function componentView(
   element: ElementNode, key: string, palette: Palette, state: ItemState = {},
-  actions?: ReadonlyMap<ElementNode, Activation>,
-  library?: FigmaLibrary,
+  options: ComponentOptions = {},
 ): View {
-  const ui = componentBuilder(element, key, palette, state, actions, library);
-  const custom = library?.builderFor(element.typeName);
+  const ui = componentBuilder(element, key, palette, state, options);
+  const custom = options.library?.builderFor(element.typeName);
   if (custom) return custom(ui);
   if (isDefaultComponent(element.typeName)) return builders[element.typeName](ui);
   const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
