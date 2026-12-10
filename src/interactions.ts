@@ -1,0 +1,157 @@
+import {
+  isElementNode, resolveStateField, stripReactiveAssign, type ActionPlan, type ElementNode,
+} from "@openuidev/lang-core";
+import type { RendererView } from "@openuidev/lang-core/runtime";
+import type { FieldValue, PanelField } from "./protocol";
+import { clamp, elements, list, number, record, text } from "./renderer/values";
+import type { Activation } from "./renderer/view";
+
+type Edit = (value: FieldValue) => void;
+type Field = ReturnType<typeof resolveStateField>;
+
+const groups = new Map<string, { key: string; label: string; multiple?: boolean }>(Object.entries({
+  Select: { key: "value", label: "label" },
+  RadioGroup: { key: "value", label: "label" },
+  CheckBoxGroup: { key: "name", label: "label", multiple: true },
+  SwitchGroup: { key: "name", label: "label", multiple: true },
+  Chips: { key: "value", label: "label", multiple: true },
+  OptionCards: { key: "value", label: "title", multiple: true },
+}));
+
+export function prepareInteractions(root: ElementNode, view: RendererView) {
+  const actions = new Map<ElementNode, Activation>();
+  const edits = new Map<string, Edit>();
+  const fields: PanelField[] = [];
+
+  function register(panel: PanelField, edit: Edit) {
+    fields.push(panel);
+    edits.set(panel.id, edit);
+  }
+
+  function visit(value: unknown, path: string, form?: string, caption?: string): unknown {
+    if (Array.isArray(value)) return value.map((child, index) => visit(child, `${path}/${index}`, form, caption));
+    if (!isElementNode(value)) {
+      if (value && typeof value === "object") {
+        const entries = Object.entries(value).map(([key, child]) =>
+          [key, visit(child, `${path}/${key}`, form, caption)] as const);
+        const mapped: Record<string, unknown> = Object.create(null);
+        for (const [key, child] of entries) mapped[key] = child;
+        return mapped;
+      }
+      return value;
+    }
+    const { typeName } = value;
+    const raw = value.props;
+    if (typeName === "Form") form = typeof raw.name === "string" ? raw.name : undefined;
+    if (typeName === "FormControl") caption = text(raw.label);
+    const props: ElementNode["props"] = {};
+    const node = { ...value, props };
+    for (const [key, child] of Object.entries(raw)) {
+      props[key] = key === "action" ? child : visit(stripReactiveAssign(child, view.evaluationContext),
+        `${path}/${key}`, form, key === "input" ? caption : undefined);
+    }
+
+    if (typeName === "Button" || typeName === "IconButton") {
+      const action = raw.action as ActionPlan | undefined;
+      actions.set(node, () => view.triggerAction(text(raw.label ?? raw.name), form, action ?? undefined));
+    } else if (typeName === "Tabs") {
+      const items = elements(props.items);
+      const key = `Tabs/${value.statementId ?? value.componentId ?? path}`;
+      const selected = text(view.store.get(key), text(items[0]?.props.value));
+      props.activeTab = selected;
+      for (const item of items) {
+        if (typeof item.props.value === "string") {
+          actions.set(item, () => view.store.set(key, item.props.value));
+        }
+      }
+    } else if (typeof raw.name === "string" && (groups.has(typeName) ||
+        ["Input", "TextArea", "DatePicker", "Slider"].includes(typeName))) {
+      const name = raw.name;
+      const label = caption || name;
+      const field = resolveStateField(name, raw.value, view.store, view.evaluationContext,
+        (key) => view.getFieldValue(form, key),
+        (key, next) => view.setFieldValue(form, typeName.toLowerCase(), key, next));
+      props.value = field.value ?? raw.defaultValue;
+      const group = groups.get(typeName);
+      if (group) {
+        const items = elements(props.items);
+        const options: { key: string; label: string; item: ElementNode }[] = [];
+        for (const item of items) {
+          const key = item.props[group.key];
+          if (item.props.disabled !== true && typeof key === "string") {
+            options.push({ key, label: text(item.props[group.label], key), item });
+          }
+        }
+        const isList = typeName === "Chips" || typeName === "OptionCards";
+        if (!group.multiple || (isList && raw.type !== "multiple")) {
+          register({ id: path, label, type: "select", value: text(props.value),
+            options: options.map(({ key, label }) => ({ value: key, label })) },
+          (next) => { if (options.some(({ key }) => key === next)) field.setValue(next); });
+          for (const { key, item } of options) actions.set(item, () => field.setValue(key));
+        } else {
+          const current = record(props.value);
+          const selected = list(props.value);
+          const checks: Record<string, boolean> = Object.create(null);
+          for (const item of items) {
+            const key = text(item.props[group.key]);
+            checks[key] = typeof current[key] === "boolean" ? current[key] : item.props.defaultChecked === true;
+          }
+          props.value = isList ? selected : checks;
+          for (const { key, label: itemLabel, item } of options) {
+            const checked = isList ? selected.includes(key) : checks[key] === true;
+            const change = (next: FieldValue) => {
+              if (typeof next !== "boolean") return;
+              field.setValue(isList ? (next ? [...new Set([...selected, key])] : selected.filter((id) => id !== key))
+                : { ...checks, [key]: next });
+            };
+            register({ id: `${path}/${key}`, label: `${label} · ${itemLabel}`, type: "checkbox", value: checked }, change);
+            actions.set(item, () => change(!checked));
+          }
+        }
+      } else {
+        inputFields(typeName, raw, path, label, props.value, field, register);
+      }
+    }
+    return node;
+  }
+
+  return { root: visit(root, "root") as ElementNode, actions, fields, edits };
+}
+
+function inputFields(
+  typeName: string, props: ElementNode["props"], id: string, label: string, current: unknown, field: Field,
+  register: (panel: PanelField, edit: Edit) => void,
+) {
+  if (typeName === "Slider") {
+    const min = number(props.min);
+    const max = Math.max(min, number(props.max, min + 1));
+    const values = list(current).map((value) => number(value, min));
+    if (!values.length) values.push(min);
+    values.forEach((value, index) => {
+      register({ id: `${id}/${index}`, label: values.length > 1 ? `${label} ${index + 1}` : label,
+        type: "number", value: String(value), min, max, step: number(props.step, 1) },
+      (next) => {
+        if (typeof next !== "string" || !next.trim() || !Number.isFinite(Number(next))) return;
+        field.setValue(values.map((previous, at) => at === index ? clamp(Number(next), min, max) : previous));
+      });
+    });
+    return;
+  }
+  if (typeName === "DatePicker") {
+    if (props.mode === "range") {
+      const dates = record(current);
+      for (const [edge, alternate] of [["from", "start"], ["to", "end"]]) {
+        register({ id: `${id}/${edge}`, label: `${label} · ${edge}`, type: "date", value: text(dates[edge] ?? dates[alternate]) },
+          (next) => { if (typeof next === "string") field.setValue({ ...dates, [edge]: next }); });
+      }
+    } else {
+      register({ id, label, type: "date", value: text(current) },
+        (next) => { if (typeof next === "string") field.setValue(next); });
+    }
+    return;
+  }
+  const inputTypes = ["email", "password", "number", "url"] as const;
+  const type = typeName === "TextArea" ? "textarea" : inputTypes.find((item) => item === props.type) ?? "text";
+  register({ id, label, type, value: text(current) },
+    (next) => { if (typeof next === "string") field.setValue(next); });
+}

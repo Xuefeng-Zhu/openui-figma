@@ -49,12 +49,15 @@ interface Layer {
   name: string;
 }
 
+export type Activation = () => void | Promise<void>;
+
 export interface FrameLayer extends Layer {
   kind: "frame";
   style: FrameStyle;
   children: View[];
   statementId?: string;
   pending?: boolean;
+  activate?: Activation;
 }
 
 interface TextLayer extends Layer {

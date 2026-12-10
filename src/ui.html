@@ -41,6 +41,10 @@
     #status { min-height: 1.5em; }
     #examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
     .example { display: grid; align-content: start; gap: 2px; text-align: left; }
+    #fields { display: grid; gap: 8px; }
+    .checkbox-field { display: flex; align-items: center; gap: 6px; }
+    .checkbox-field input { width: auto; }
+    #state-values { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
     .example span { font-size: 11px; color: var(--muted); }
     button.example:hover:not(:disabled) { border-color: var(--brand); }
     #status[data-error="true"] { color: var(--figma-color-text-danger, #a82f45); }
@@ -80,6 +84,11 @@
     <details open>
       <summary>Offline examples</summary>
       <div id="examples"></div>
+    </details>
+    <details>
+      <summary>Canvas state</summary>
+      <div id="fields"></div>
+      <pre id="state-values">Render a program to inspect its state.</pre>
     </details>
     <details>
       <summary>OpenUI Lang source</summary>

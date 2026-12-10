@@ -61,8 +61,10 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     if (!ui.onmessage) throw new Error("The plugin didn't register a message handler");
 
     const fields: Record<string, { addEventListener?: unknown; value?: string; disabled?: boolean; textContent?: string; dataset?: Record<string, string> }> = {
-      "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
-      settings: { addEventListener() {} }, chat: { addEventListener() {} }, prompt: {},
+      fields: {}, "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
+      settings: { addEventListener() {} },
+      chat: { addEventListener: (_event: string, handler: typeof submit) => { startChat = handler; } },
+      prompt: {},
       generate: {}, cancel: { addEventListener() {} },
       render: { addEventListener: (_event: string, handler: (event: { preventDefault(): void }) => void) => { submit = handler; } },
       program: { value: source },
@@ -71,6 +73,12 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       status: { textContent: "", dataset: { error: "" } },
     };
     let submit: ((event: { preventDefault(): void }) => void) | undefined;
+    let startChat: typeof submit;
+    const generated = 'root = TextContent("Generated")';
+    const request = vi.fn<typeof fetch>(async () => new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: generated } }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    ));
     let receive: ((event: { source: unknown; data: unknown }) => void) | undefined;
     const requests: unknown[] = [];
     const parent = { postMessage: (message: { pluginMessage: unknown }) => { requests.push(message.pluginMessage); } };
@@ -82,6 +90,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       },
       parent,
       window,
+      URL, AbortController, TextDecoder, setTimeout, clearTimeout, fetch: request,
     });
     if (!submit || !receive) throw new Error("The iframe didn't register both event handlers");
 
@@ -132,6 +141,22 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(stack.children).toEqual([fixed, later]);
     expect(serialize([canvas])).toContain("Arrived");
     expect(figma.stats.created).toBe(created);
+
+    if (!startChat) throw new Error("The iframe didn't register the chat handler");
+    fields.prompt.value = "Design a status screen";
+    startChat({ preventDefault() {} });
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", outcome: "complete" }));
+    receive({ source: parent, data: { pluginMessage: {
+      type: "to-assistant", action: { source: generated, text: "Add detail", context: { section: "status" } },
+    } } });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    const followUp = JSON.parse(String(request.mock.calls[1][1]?.body));
+    expect(followUp.messages.slice(1)).toEqual([
+      { role: "user", content: "Design a status screen" },
+      { role: "assistant", content: generated },
+      { role: "user", content: 'Add detail\n\nContext: {"section":"status"}' },
+    ]);
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 2, outcome: "complete" }));
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

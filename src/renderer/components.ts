@@ -4,7 +4,7 @@ import { chartView } from "./charts";
 import { clamp, elements, list, number, record, text } from "./values";
 import {
   elementFrame, ellipse, frame, label, nativeImage, pendingComponent, rect,
-  type FrameStyle, type Palette, type View,
+  type Activation, type FrameStyle, type Palette, type View,
 } from "./view";
 
 interface ItemState {
@@ -14,6 +14,7 @@ interface ItemState {
   width?: number;
   rows?: number;
   legend?: boolean;
+  interactiveTabs?: boolean;
 }
 
 function childState(value: unknown, key: unknown, fallback: boolean): boolean {
@@ -85,10 +86,13 @@ const icons: Readonly<Record<string, string>> = {
   settings: "⚙", home: "⌂", more: "…", "map-pin": "•",
 };
 
-function componentBuilder(element: ElementNode, key: string, palette: Palette, state: ItemState) {
+function componentBuilder(
+  element: ElementNode, key: string, palette: Palette, state: ItemState,
+  actions?: ReadonlyMap<ElementNode, Activation>,
+) {
   const { props, typeName } = element;
   function render(children: View[], style: FrameStyle = {}) {
-    return elementFrame(key, element, children, style);
+    return { ...elementFrame(key, element, children, style), activate: actions?.get(element) };
   }
   function name(prop: string, fallback = "") {
     return text(props[prop], fallback);
@@ -102,7 +106,7 @@ function componentBuilder(element: ElementNode, key: string, palette: Palette, s
     function visit(value: unknown, path: string) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
-        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length)));
+        result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), actions));
       } else if (Array.isArray(value)) {
         value.forEach((item, index) => visit(item, `${path}.${index}`));
       } else {
@@ -393,10 +397,19 @@ const builders: Record<DefaultComponent, Builder> = {
   Button: button,
   Buttons: ({ render, slot, props }) => render(slot("buttons"), { ...row, layout: props.direction === "column" ? "column" : "row" }),
   IconButton: button,
-  Tabs: ({ render, slot, palette: p }) => render(slot("items", (_item, index) => ({ index, selected: index === 0 })), { ...panel(p), gap: 8 }),
-  TabItem: ({ render, slot, caption, state, palette: p }) => render([
-    ...caption("trigger", { bold: true }, state.selected ? p.accent : p.secondary), ...slot("content"),
-  ], { ...panel(p, p.raised), padding: 9 }),
+  Tabs: ({ render, slot, props, palette: p }) => render(slot("items", (item, index) => ({
+    index,
+    interactiveTabs: typeof props.activeTab === "string",
+    selected: typeof props.activeTab === "string" ? item.props.value === props.activeTab : index === 0,
+  })), { ...panel(p), gap: 8 }),
+  TabItem: ({ render, slot, caption, state, palette: p }) => {
+    const content = slot("content").map((child): View =>
+      child.kind === "frame" && state.interactiveTabs && !state.selected
+        ? { ...child, style: { ...child.style, visible: false } } : child);
+    return render([
+      ...caption("trigger", { bold: true }, state.selected ? p.accent : p.secondary), ...content,
+    ], { ...panel(p, p.raised), padding: 9 });
+  },
   Accordion: ({ render, slot, palette: p }) => render(slot("items"), panel(p)),
   AccordionItem: ({ render, slot, caption, palette: p }) => render([
     frame("Header", [label("Chevron", "⌄", p.accent), ...caption("trigger", { bold: true })], row),
@@ -492,8 +505,11 @@ function isDefaultComponent(name: string): name is DefaultComponent {
   return Object.prototype.hasOwnProperty.call(builders, name);
 }
 
-export function componentView(element: ElementNode, key: string, palette: Palette, state: ItemState = {}): View {
-  const ui = componentBuilder(element, key, palette, state);
+export function componentView(
+  element: ElementNode, key: string, palette: Palette, state: ItemState = {},
+  actions?: ReadonlyMap<ElementNode, Activation>,
+): View {
+  const ui = componentBuilder(element, key, palette, state, actions);
   if (element.typeName === pendingComponent) {
     return ui.render([label("Status", "Loading…", palette.secondary, { size: 12 })], {
       width: 130, padding: 10, fill: palette.muted, radius: 8,

@@ -93,7 +93,7 @@ function detach(child: MockScene): void {
   child.parent = null;
 }
 
-class MockFrame extends MockShape implements NativeFrame {
+export class MockFrame extends MockShape implements NativeFrame {
   readonly type = "FRAME";
   readonly children: MockScene[] = [];
   cornerRadius = 0;
@@ -170,6 +170,14 @@ class MockLine extends MockShape implements NativeLine {
 
 class MockPage extends MockNode implements NativePage {
   readonly type = "PAGE";
+  private selected: MockScene[] = [];
+  get selection(): MockScene[] {
+    return this.selected.filter((node) => !node.removed);
+  }
+  set selection(nodes: readonly MockScene[]) {
+    this.selected = [...nodes];
+    if (this === this.api.currentPage) this.api.emit("selectionchange");
+  }
   readonly children: MockScene[] = [];
   appendChild(child: NativeNode): void { this.insertChild(this.children.length, child); }
   insertChild(index: number, child: NativeNode): void { moveChild(this, index, child); }
@@ -181,7 +189,24 @@ class MockPage extends MockNode implements NativePage {
   }
 }
 
+type MockEvent = "selectionchange" | "currentpagechange";
+
 export class FigmaMock implements FigmaAPI {
+  private readonly listeners = new Map<MockEvent, Set<() => void>>();
+  readonly openedUrls: string[] = [];
+
+  on(event: MockEvent, listener: () => void): void {
+    const listeners = this.listeners.get(event) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(event, listeners);
+  }
+
+  emit(event: MockEvent): void {
+    for (const listener of this.listeners.get(event) ?? []) listener();
+  }
+
+  openExternal(url: string): void { this.openedUrls.push(url); }
+
   private nextId = 0;
   private readonly fonts = new Set<string>();
   private readonly images = new Map<string, string>();
@@ -212,7 +237,10 @@ export class FigmaMock implements FigmaAPI {
     if (!(page instanceof MockPage) || page.api !== this || page.removed) {
       throw new Error("Cannot activate a foreign or removed page");
     }
+    if (this.currentPage === page) return;
     this.currentPage = page;
+    this.emit("currentpagechange");
+    this.emit("selectionchange");
   }
 
   removePage(page: MockPage): void {

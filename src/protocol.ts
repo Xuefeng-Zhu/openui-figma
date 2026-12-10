@@ -13,8 +13,29 @@ export const defaultSettings: EndpointSettings = {
   apiKey: "",
 };
 
+export type FieldValue = string | boolean;
+
+export interface PanelField {
+  id: string;
+  label: string;
+  type: "text" | "email" | "password" | "number" | "url" | "textarea" | "date" | "select" | "checkbox";
+  value: FieldValue;
+  options?: { value: string; label: string }[];
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export interface AssistantAction {
+  source: string;
+  text: string;
+  context?: unknown;
+  formState?: Record<string, unknown>;
+}
+
 export type PanelMessage =
   | { type: "get-settings" }
+  | { type: "edit-field"; session: number; field: string; value: FieldValue }
   | { type: "save-settings"; settings: EndpointSettings }
   | { type: "render"; source: string; theme: Theme }
   | { type: "stream-start"; id: number; theme: Theme }
@@ -22,6 +43,8 @@ export type PanelMessage =
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
+  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[] }
+  | { type: "to-assistant"; action: AssistantAction }
   | { type: "settings"; settings: EndpointSettings; saved: boolean }
   | { type: "status"; text: string; error: boolean; id?: number };
 
@@ -39,6 +62,10 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
     case "get-settings": return true;
+    case "edit-field":
+      return "session" in value && typeof value.session === "number" && Number.isSafeInteger(value.session) &&
+        "field" in value && typeof value.field === "string" &&
+        "value" in value && (typeof value.value === "string" || typeof value.value === "boolean");
     case "save-settings": return "settings" in value && isSettings(value.settings);
     case "render": return hasSource && hasTheme;
     case "stream-start": return hasId && hasTheme;

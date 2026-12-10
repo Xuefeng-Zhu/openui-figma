@@ -1,7 +1,8 @@
-import { defaultSettings, type EndpointSettings, type PanelMessage, type PluginMessage } from "../protocol";
+import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
 import { recordings } from "./recordings";
 import { replayTokens } from "./replay";
+import { statePanel } from "./state";
 import { streamProgram } from "./stream";
 
 function field<T extends HTMLElement>(id: string): T {
@@ -22,6 +23,7 @@ const generate = field<HTMLButtonElement>("generate");
 const submit = field<HTMLButtonElement>("submit");
 const cancel = field<HTMLButtonElement>("cancel");
 const gallery = field("examples");
+const showState = statePanel(field("fields"), field("state-values"), send);
 const exampleButtons = recordings.map((recording) => {
   const button = document.createElement("button");
   button.type = "button";
@@ -33,6 +35,7 @@ const exampleButtons = recordings.map((recording) => {
   button.append(title, description);
   gallery.append(button);
   button.addEventListener("click", () => {
+    history = [];
     void play(`Replaying ${recording.name}…`, (signal) => replayTokens(recording.trace, signal));
   });
   return button;
@@ -42,6 +45,7 @@ let sequence = 0;
 let rendering = false;
 let terminalSequence = 0;
 let history: ChatMessage[] = [];
+const conversations = new Map<string, ChatMessage[]>();
 
 function send(message: PanelMessage) {
   parent.postMessage({ pluginMessage: message }, "*");
@@ -100,13 +104,33 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   return !result.error && !controller.signal.aborted ? result.source : undefined;
 }
 
-field("chat").addEventListener("submit", async (event) => {
+async function submitTurn(content: string, previous: ChatMessage[]) {
+  const turn = [...previous, { role: "user" as const, content }];
+  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal));
+  if (answer?.trim()) {
+    history = [...turn, { role: "assistant", content: answer }];
+    conversations.set(answer, history);
+  }
+}
+
+function continueChat(action: AssistantAction) {
+  if (active || rendering) {
+    status("Wait for the current render before continuing the chat.");
+    return;
+  }
+  const previous = conversations.get(action.source) ?? [{ role: "assistant" as const, content: action.source }];
+  const data = [
+    ...(action.context === undefined ? [] : [`Context: ${JSON.stringify(action.context)}`]),
+    ...(action.formState && Object.keys(action.formState).length ? [`Form state: ${JSON.stringify(action.formState)}`] : []),
+  ];
+  prompt.value = action.text;
+  void submitTurn([action.text, ...data].join("\n\n"), previous);
+}
+
+field("chat").addEventListener("submit", (event) => {
   event.preventDefault();
   const content = prompt.value.trim();
-  if (!content) return;
-  const turn = [...history, { role: "user" as const, content }];
-  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal));
-  if (answer?.trim()) history = [...turn, { role: "assistant", content: answer }];
+  if (content) void submitTurn(content, history);
 });
 
 cancel.addEventListener("click", () => {
@@ -118,6 +142,7 @@ field("render").addEventListener("submit", (event) => {
   event.preventDefault();
   if (active || rendering) return;
   rendering = true;
+  history = [];
   updateControls();
   status("Rendering…");
   send({ type: "render", source: source.value, theme: theme.value === "dark" ? "dark" : "light" });
@@ -129,6 +154,10 @@ window.addEventListener("message", (event) => {
   if (message?.type === "settings") {
     fillSettings(message.settings);
     if (message.saved) settingsStatus.textContent = "Settings saved.";
+  } else if (message?.type === "canvas-state") {
+    showState(message);
+  } else if (message?.type === "to-assistant") {
+    continueChat(message.action);
   } else if (message?.type === "status") {
     if (message.id !== undefined) {
       if (message.id !== sequence || terminalSequence === sequence) return;
