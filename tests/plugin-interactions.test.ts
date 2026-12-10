@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { FigmaLibrary } from "../src/figma-library";
 import { createProgramStream } from "../src/language";
 import { FigmaMock, type MockFrame } from "../src/figma-mock";
+import { promptForLibrary } from "../src/prompt";
 import type { PanelMessage, PluginMessage } from "../src/protocol";
 import { recordings } from "../src/ui/recordings";
 import { serialize } from "./serialize";
@@ -226,6 +227,7 @@ test("registered components parse during streaming and build retained native lay
   }));
   await send({ type: "get-settings" });
   const spec = events.find((message) => message.type === "library")!.spec;
+  expect(promptForLibrary(spec)).toContain("Stamp(title: string, children: Component[])");
   expect(spec.components.Stamp.description).toBe("A titled block for release notes.");
   expect(spec.schema.$defs?.Stamp.required).toEqual(["title", "children"]);
 
@@ -243,4 +245,29 @@ test("registered components parse during streaming and build retained native lay
   expect(stamp.children[1]).toBe(nested);
   expect(stamp.children[0]).toMatchObject({ type: "TEXT", characters: "Release" });
   expect(events).toContainEqual(expect.objectContaining({ type: "status", error: false, id: 12 }));
+});
+
+test("registered actions dispatch validated named parameters and live form state", async () => {
+  const handle = vi.fn();
+  const { send, events, canvas, state, select } = await plugin((library) => library.registerAction("RecordResult", {
+    signature: "RecordResult(score: number)",
+    description: "Send a score to the host.",
+    params: { type: "object", properties: { score: { type: "number" } }, required: ["score"] },
+    handle,
+  }));
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  expect(promptForLibrary(spec)).toContain("@RecordResult(score: number)");
+  expect(spec.actions?.RecordResult.signature).toBe("RecordResult(score: number)");
+  const source = `root = Stack([entry])
+entry = Form("scoreForm", Buttons([submit]), [FormControl("Note", Input("note"))])
+submit = Button("Record", Action([@RecordResult(42)]))`;
+  await send({ type: "render", theme: "light", source });
+  const { session, fields: [note] } = state();
+  await send({ type: "edit-field", session: session!, field: note.id, value: "updated" });
+  await select(layer(canvas(), "submit"));
+  expect(handle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    type: "RecordResult", params: { score: 42 }, formName: "scoreForm",
+    formState: { scoreForm: { note: { componentType: "input", value: "updated" } } },
+  }));
 });

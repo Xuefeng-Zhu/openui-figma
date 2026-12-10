@@ -1,5 +1,4 @@
-import { generateSystemPrompt } from "@openuidev/lang-core";
-import { components, componentGroups, promptOptions, root } from "../default-library/spec.json";
+import { promptForLibrary } from "../prompt";
 import type { EndpointSettings } from "../protocol";
 
 export interface ChatMessage {
@@ -7,10 +6,7 @@ export interface ChatMessage {
   content: string;
 }
 
-export const systemPrompt = generateSystemPrompt({
-  library: { components, componentGroups, root },
-  promptOptions: { ...promptOptions, bindings: true },
-});
+const systemPrompt = promptForLibrary();
 
 export function completionUrl(baseUrl: string): string {
   let url: URL;
@@ -69,6 +65,7 @@ export async function* chatTokens(
   history: ChatMessage[],
   signal: AbortSignal,
   request: typeof fetch = fetch,
+  prompt = systemPrompt,
 ): AsyncGenerator<string> {
   if (!settings.model.trim()) throw new Error("Enter a model in endpoint settings.");
   const url = completionUrl(settings.baseUrl);
@@ -78,7 +75,7 @@ export async function* chatTokens(
     headers: settings.apiKey ? { ...headers, Authorization: `Bearer ${settings.apiKey}` } : headers,
     body: JSON.stringify({
       model: settings.model,
-      messages: [{ role: "system", content: systemPrompt }, ...history],
+      messages: [{ role: "system", content: prompt }, ...history],
       stream: true,
     }),
     signal,

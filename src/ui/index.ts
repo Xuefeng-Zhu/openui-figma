@@ -1,4 +1,5 @@
 import type { FigmaLibrarySpec } from "../figma-library";
+import { promptForLibrary } from "../prompt";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
 import { recordings } from "./recordings";
@@ -116,7 +117,7 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
 
 async function submitTurn(content: string, previous: ChatMessage[]) {
   const turn = [...previous, { role: "user" as const, content }];
-  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal));
+  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal, undefined, promptForLibrary(librarySpec)));
   if (answer?.trim()) {
     history = [...turn, { role: "assistant", content: answer }];
     conversations.set(answer, history);

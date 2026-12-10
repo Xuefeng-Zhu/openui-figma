@@ -1,4 +1,4 @@
-import { ACTION_STEPS, type LibraryJSONSchema, type LibrarySpec } from "@openuidev/lang-core";
+import { ACTION_STEPS, type ActionEvent, type LibraryJSONSchema, type LibrarySpec } from "@openuidev/lang-core";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type LibraryDescription } from "./library";
 import type { ComponentBuilder } from "./renderer/components";
@@ -12,6 +12,13 @@ export interface FigmaComponent {
   builder: ComponentBuilder;
 }
 
+export interface FigmaAction {
+  signature: string;
+  description: string;
+  params: NonNullable<LibraryJSONSchema["actions"]>[string]["params"];
+  handle: (event: ActionEvent) => void | Promise<void>;
+}
+
 const reserved = new Set([
   "Query", "Mutation", "Action", "true", "false", "null",
   "Count", "First", "Last", "Sum", "Avg", "Min", "Max", "Filter", "Sort", "Round", "Abs", "Floor", "Ceil", "Each",
@@ -20,19 +27,36 @@ const reserved = new Set([
 
 export class FigmaLibrary {
   private readonly components = new Map<string, FigmaComponent>();
+  private readonly actions = new Map<string, FigmaAction>();
   private runtimeLibrary?: ReturnType<typeof libraryFromDescription>;
 
-  registerComponent(name: string, component: FigmaComponent): this {
+  private checkRegistration(name: string, signature: string) {
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(name) || reserved.has(name) ||
-        Object.prototype.hasOwnProperty.call(defaultLibrarySpec.components, name) || this.components.has(name)) {
-      throw new Error(`Cannot register the OpenUI component "${name}".`);
+        Object.prototype.hasOwnProperty.call(defaultLibrarySpec.components, name) ||
+        this.components.has(name) || this.actions.has(name)) {
+      throw new Error(`Cannot register the OpenUI name "${name}".`);
     }
-    if (!component.signature.startsWith(`${name}(`) || component.schema.type !== "object") {
-      throw new Error(`Provide a matching signature and an object schema for "${name}".`);
-    }
+    if (!signature.startsWith(`${name}(`)) throw new Error(`Provide a matching signature for "${name}".`);
+  }
+
+  registerComponent(name: string, component: FigmaComponent): this {
+    this.checkRegistration(name, component.signature);
+    if (component.schema.type !== "object") throw new Error(`Provide an object schema for "${name}".`);
     this.components.set(name, component);
     this.runtimeLibrary = undefined;
     return this;
+  }
+
+  registerAction(name: string, action: FigmaAction): this {
+    this.checkRegistration(name, action.signature);
+    if (action.params.type !== "object") throw new Error(`Provide an object parameter schema for "${name}".`);
+    this.actions.set(name, action);
+    this.runtimeLibrary = undefined;
+    return this;
+  }
+
+  handlerFor(name: string): FigmaAction["handle"] | undefined {
+    return this.actions.get(name)?.handle;
   }
 
   builderFor(name: string): ComponentBuilder | undefined {
@@ -41,7 +65,7 @@ export class FigmaLibrary {
 
   toSpec(): FigmaLibrarySpec {
     const spec = defaultLibrarySpec;
-    if (!this.components.size) return spec;
+    if (!this.components.size && !this.actions.size) return spec;
     const components = { ...spec.components };
     const schema = {
       ...spec.schema,
@@ -53,10 +77,15 @@ export class FigmaLibrary {
       schema.properties[name] = { $ref: `#/$defs/${name}` };
       schema.$defs[name] = definition;
     }
-    return {
-      ...spec, schema, components,
-      componentGroups: [...(spec.componentGroups ?? []), { name: "Custom components", components: [...this.components.keys()] }],
-    };
+    const actions = { ...spec.actions };
+    const actionSchemas = { ...spec.schema.actions };
+    for (const [name, { signature, description, params }] of this.actions) {
+      actions[name] = { signature, description };
+      actionSchemas[name] = { description, params };
+    }
+    const componentGroups = [...(spec.componentGroups ?? [])];
+    if (this.components.size) componentGroups.push({ name: "Custom components", components: [...this.components.keys()] });
+    return { ...spec, components, componentGroups, actions, schema: { ...schema, actions: actionSchemas } };
   }
 
   toRuntimeLibrary() {

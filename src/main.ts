@@ -66,6 +66,12 @@ function handleAction(source: string, event: ActionEvent) {
     const url = event.params.url;
     if (typeof url === "string" && /^https?:\/\/[^\s/]+/i.test(url)) figma.openExternal(url);
     else report("OpenUrl requires an HTTP or HTTPS link.", true);
+  } else {
+    const handler = pluginLibrary.handlerFor(event.type);
+    if (handler) {
+      void Promise.resolve().then(() => handler(event)).catch((error: unknown) =>
+        report(error instanceof Error ? error.message : `Action "${event.type}" failed.`, true));
+    }
   }
 }
 
