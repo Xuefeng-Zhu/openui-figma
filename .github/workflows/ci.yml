@@ -1,0 +1,35 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: openui-figma
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: openui-figma
+          persist-credentials: false
+      - name: Check out the official OpenUI 1.0 fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: thesysdev/openui
+          ref: 1d57534909714a1006ad5614444a6bfb3532dc1d
+          path: openui
+          sparse-checkout: spec/fixtures/1.0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: openui-figma/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
