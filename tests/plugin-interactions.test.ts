@@ -413,6 +413,7 @@ outcome = TextContent("Mutation " + record.status)`;
   })));
   expect(serialize([canvas()])).toContain("Mutation success");
   expect(layer(canvas(), "save")).toBe(save);
+  expect(events.filter((event) => event.type === "status").at(-1)).toMatchObject({ error: false });
 });
 
 test("completed patches merge into the live view and retain edited fields, query results and node IDs", async () => {

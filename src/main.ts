@@ -88,7 +88,7 @@ async function redraw(page: NativePage, surface: Surface, program: InteractivePr
   surface.view = view;
   if (page.id === figma.currentPage.id) {
     const error = view.errors[0]?.message;
-    if (error && error !== previousError) report(error, true);
+    if (error !== previousError) report(error ?? "Canvas updated.", !!error);
     publishState();
   }
 }
