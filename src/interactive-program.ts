@@ -74,9 +74,12 @@ export class InteractiveProgram {
     this.currentView = view;
     const display = root && prepareInteractions(root, view, this.validation);
     this.edits = display?.edits ?? new Map();
+    const parsed = this.runtime.getParseResult();
+    const tools = toolActivity(parsed, view);
     return {
+      waitingForRoot: !!parsed?.rootExpression && tools.some(({ kind }) => kind === "Query"),
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
-      state: view.store.getSnapshot(), errors: this.errors, tools: toolActivity(this.runtime.getParseResult(), view),
+      state: view.store.getSnapshot(), errors: this.errors, tools,
     };
   }
 

@@ -484,3 +484,26 @@ test("the plugin applies per-mode canvas, component and chart tokens", async () 
   const dark = serialize([original]);
   for (const color of ["#102030", "#202040", "#304050", "#ff55aa"]) expect(dark).toContain(`fill=${color}`);
 });
+
+test("query-driven entries recover when data arrives during a cancelled edit stream", async () => {
+  let finish!: (value: string) => void;
+  const load = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+  const { send, canvas, state } = await plugin((library) => library.setToolProvider({ load }));
+  const source = 'data = Query("load", {}, null)\nroot = data == null ? null : TextContent(data)';
+  await send({ type: "render", theme: "light", source });
+  const session = state().session!;
+  const original = canvas();
+  expect(state().tools).toContainEqual({ id: "data", kind: "Query", status: "loading" });
+  expect(serialize([original])).toContain("Query data · Loading");
+
+  await send({ type: "stream-start", id: 51, theme: "light", patchSession: session });
+  finish("Current result");
+  await send({ type: "get-settings" });
+  expect(serialize([original])).not.toContain("Current result");
+  await send({ type: "stream-end", id: 51, outcome: "cancelled", source: "root = " });
+  expect(canvas()).toBe(original);
+  expect(serialize([original])).toContain("Current result");
+  expect(state().session).toBe(session);
+  expect(state().tools).toEqual([]);
+  expect(load).toHaveBeenCalledOnce();
+});

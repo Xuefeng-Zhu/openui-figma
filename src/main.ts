@@ -81,7 +81,8 @@ function handleAction(source: string, event: ActionEvent) {
 async function redraw(page: NativePage, surface: Surface, program: InteractiveProgram) {
   if (surface.program !== program || stream?.page.id === page.id || page.removed) return;
   const view = program.render();
-  await surface.renderer.render(view.root, renderOptions(surface.theme, program, view));
+  const canvas = await surface.renderer.render(view.root, renderOptions(surface.theme, program, view));
+  if (canvas && canvas.getPluginData(canvasKey) !== "1") canvas.setPluginData(canvasKey, "1");
   const previousError = surface.view?.errors[0]?.message;
   surface.view = view;
   if (page.id === figma.currentPage.id) {
@@ -140,7 +141,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   program.mount(() => { if (surface) scheduleUpdate(page, surface, program); });
   const view = program.render();
   const detail = view.errors[0]?.message;
-  if (!view.root) {
+  if (!view.root && !view.waitingForRoot) {
     program.dispose();
     if (showedPreview) {
       const existing = pages.get(page.id);
@@ -199,10 +200,12 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
   const surface = pages.get(page.id);
   const program = surface?.program;
   if (!surface || program?.id !== session) {
+    if (id !== undefined && figma.currentPage.id === page.id) publishState();
     report("Render a program on this page before applying a patch.", true, id);
     return;
   }
   if (!program.applyPatch(source)) {
+    if (id !== undefined) await redraw(page, surface, program);
     report("The patch contains no changes to apply.", false, id);
     return;
   }
@@ -211,6 +214,12 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
   if (page.id === figma.currentPage.id) post({ type: "program-source", source: program.source });
   const issues = surface.view?.errors.filter(({ source }) => source === "parser" || source === "runtime").length ?? 0;
   report(issues ? `Applied patch with ${issues} issue${issues === 1 ? "" : "s"}.` : "Patch applied.", !!issues, id);
+}
+
+async function resumeSurface(page: NativePage) {
+  const surface = pages.get(page.id);
+  if (surface?.program) await redraw(page, surface, surface.program);
+  else if (figma.currentPage.id === page.id) publishState();
 }
 
 function canvasCommand(command: "clear" | "detach") {
@@ -336,12 +345,12 @@ figma.ui.onmessage = (message: unknown) => {
         stream = undefined;
         try {
           if (patchSession !== undefined) {
-            publishState();
             if (message.outcome === "complete") await applyPatch(page, patchSession, message.source, message.id);
+            else await resumeSurface(page);
           } else if (message.source.trim()) {
             await renderSource(page, message.source, theme, { id: message.id, showedPreview });
           } else {
-            publishState();
+            await resumeSurface(page);
             if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);
           }
         } finally {
