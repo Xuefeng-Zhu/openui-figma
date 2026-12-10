@@ -1,0 +1,47 @@
+import { createProgramStream } from "../language";
+import type { PanelMessage } from "../protocol";
+import type { Theme } from "../renderer/view";
+
+export async function streamProgram(
+  id: number,
+  theme: Theme,
+  tokens: AsyncIterable<string>,
+  controller: AbortController,
+  send: (message: PanelMessage) => void,
+): Promise<{ source: string; error?: string }> {
+  const parser = createProgramStream();
+  let source = "";
+  let pending = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failure: string | undefined;
+  send({ type: "stream-start", id, theme });
+
+  function flush() {
+    timer = undefined;
+    if (!pending) return;
+    try {
+      const { root } = parser.push(pending);
+      if (root) send({ type: "stream-preview", id, root });
+    } catch (error) {
+      failure = error instanceof Error ? error.message : "Could not parse the streamed program.";
+      controller.abort();
+    }
+    pending = "";
+  }
+
+  try {
+    for await (const chunk of tokens) {
+      if (controller.signal.aborted) break;
+      source += chunk;
+      pending += chunk;
+      timer ??= setTimeout(flush, 80);
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "The stream failed.";
+  } finally {
+    clearTimeout(timer);
+  }
+  const outcome = failure ? "failed" : controller.signal.aborted ? "cancelled" : "complete";
+  send({ type: "stream-end", id, source, outcome });
+  return { source, error: failure };
+}

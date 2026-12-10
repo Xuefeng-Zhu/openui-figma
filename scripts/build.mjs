@@ -1,4 +1,4 @@
-import { copyFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -19,4 +19,16 @@ const { metafile } = await build({
 
 const imports = Object.values(metafile.outputs).flatMap((file) => file.imports);
 if (imports.length) throw new Error(`The Figma sandbox bundle has external imports: ${JSON.stringify(imports)}`);
-await copyFile(resolve(root, "src/ui.html"), resolve(output, "ui.html"));
+const { outputFiles } = await build({
+  absWorkingDir: root,
+  entryPoints: ["src/ui/index.ts"],
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  target: "es2017",
+  write: false,
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const html = await readFile(resolve(root, "src/ui.html"), "utf8");
+const panel = outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
+await writeFile(resolve(output, "ui.html"), html.replace("<!-- PANEL_SCRIPT -->", () => `<script>${panel}</script>`));

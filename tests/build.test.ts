@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
 import { expect, test, vi } from "vitest";
 import manifest from "../manifest.json";
+import { createProgramStream } from "../src/language";
 import { FigmaMock } from "../src/figma-mock";
 import { serialize } from "./serialize";
 
@@ -45,7 +46,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(manifest.ui).toBe("dist/ui.html");
     const code = readFileSync(join(output, basename(manifest.main)), "utf8");
     const html = readFileSync(join(output, basename(manifest.ui)), "utf8");
-    const source = /<textarea[^>]*>([\s\S]+?)<\/textarea>/.exec(html)?.[1];
+    const source = /<textarea id="program"[^>]*>([\s\S]+?)<\/textarea>/.exec(html)?.[1];
     const script = /<script>([\s\S]+?)<\/script>/.exec(html)?.[1];
     if (!source || !script) throw new Error("The built iframe must contain a sample and a submit handler");
 
@@ -59,7 +60,10 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(showUI).toHaveBeenCalledWith(html, expect.objectContaining({ themeColors: true }));
     if (!ui.onmessage) throw new Error("The plugin didn't register a message handler");
 
-    const fields = {
+    const fields: Record<string, { addEventListener?: unknown; value?: string; disabled?: boolean; textContent?: string; dataset?: Record<string, string> }> = {
+      "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
+      settings: { addEventListener() {} }, chat: { addEventListener() {} }, prompt: {},
+      generate: {}, cancel: { addEventListener() {} },
       render: { addEventListener: (_event: string, handler: (event: { preventDefault(): void }) => void) => { submit = handler; } },
       program: { value: source },
       theme: { value: "light" },
@@ -68,8 +72,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     };
     let submit: ((event: { preventDefault(): void }) => void) | undefined;
     let receive: ((event: { source: unknown; data: unknown }) => void) | undefined;
-    let request: unknown;
-    const parent = { postMessage: (message: { pluginMessage: unknown }) => { request = message.pluginMessage; } };
+    const requests: unknown[] = [];
+    const parent = { postMessage: (message: { pluginMessage: unknown }) => { requests.push(message.pluginMessage); } };
     const window = { addEventListener: (_event: string, handler: typeof receive) => { receive = handler; } };
     runInNewContext(script, {
       document: { getElementById: (id: keyof typeof fields) => fields[id] },
@@ -80,9 +84,18 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
 
     submit({ preventDefault() {} });
     expect(fields.submit.disabled).toBe(true);
-    await ui.onmessage(request);
+    expect(requests[0]).toEqual({ type: "get-settings" });
+    await ui.onmessage(requests[0]);
+    expect(posted.at(-1)).toMatchObject({ type: "settings", saved: false });
+    const settings = { baseUrl: "http://localhost:11434/v1", model: "local", apiKey: "example" };
+    await ui.onmessage({ type: "save-settings", settings });
+    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: true });
+    await ui.onmessage({ type: "get-settings" });
+    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: false });
+    await ui.onmessage(requests.at(-1));
     expect(posted.at(-1)).toMatchObject({ type: "status", error: false });
     const [canvas] = figma.currentPage.children;
+    if (canvas?.type !== "FRAME") throw new Error("Expected a canvas frame");
     expect(serialize([canvas])).toContain("Project overview");
     expect(figma.viewport.lastZoom).toEqual([canvas]);
 
@@ -97,6 +110,25 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     await ui.onmessage({ type: "render", source: "invalid", theme: "dark" });
     expect(posted.at(-1)).toMatchObject({ type: "status", error: true });
     expect(serialize([canvas])).toBe(current);
+
+    await ui.onmessage({ type: "stream-start", id: 2, theme: "light" });
+    const stream = createProgramStream();
+    const first = 'root = Stack([fixed, later])\nfixed = TextContent("Retain me")\n';
+    await ui.onmessage({ type: "stream-preview", id: 2, root: stream.push(first).root });
+    const [stack] = canvas.children;
+    if (stack.type !== "FRAME") throw new Error("Expected a stream root frame");
+    const [fixed, later] = stack.children;
+    const last = 'later = TextContent("Arrived")';
+    await ui.onmessage({ type: "stream-preview", id: 1, root: stream.push(last).root });
+    expect(later.name).toBe("Pending · later");
+    await ui.onmessage({ type: "stream-preview", id: 2, root: stream.end().root });
+    const created = figma.stats.created;
+    await ui.onmessage({ type: "stream-end", id: 2, source: first + last, outcome: "complete" });
+    expect(figma.currentPage.children).toEqual([canvas]);
+    expect(canvas.children).toEqual([stack]);
+    expect(stack.children).toEqual([fixed, later]);
+    expect(serialize([canvas])).toContain("Arrived");
+    expect(figma.stats.created).toBe(created);
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

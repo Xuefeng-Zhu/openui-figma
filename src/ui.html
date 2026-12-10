@@ -5,67 +5,85 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenUI Figma</title>
   <style>
-    :root { font: 13px system-ui, sans-serif; }
-    body { margin: 0; padding: 16px; color: var(--figma-color-text, #19263b); background: var(--figma-color-bg, white); }
-    form { display: grid; gap: 12px; }
-    label { display: block; font-weight: 600; }
-    textarea, select, button { font: inherit; }
-    textarea, select {
-      box-sizing: border-box;
-      border: 1px solid var(--figma-color-border, #c4cedb);
-      color: inherit; background: var(--figma-color-bg-secondary, #f6f8fc); border-radius: 6px;
+    :root {
+      font: 13px/1.5 system-ui, sans-serif;
+      --surface: var(--figma-color-bg-secondary, #f6f8fc);
+      --border: var(--figma-color-border, #c4cedb);
+      --muted: var(--figma-color-text-secondary, #536782);
+      --brand: var(--figma-color-bg-brand, #3159c9);
     }
-    textarea { width: 100%; min-height: 240px; resize: vertical; padding: 10px; font: 12px/1.6 ui-monospace, monospace; }
-    textarea:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--figma-color-border-brand, #3159c9); outline-offset: 2px; }
-    select { padding: 5px; }
-    button { background: var(--figma-color-bg-brand, #3159c9); color: var(--figma-color-text-onbrand, white); border: 0; border-radius: 6px; padding: 8px 13px; cursor: pointer; }
-    button:disabled { opacity: .6; cursor: wait; }
-    .controls { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .theme { display: flex; align-items: center; gap: 7px; }
-    #status { min-height: 2.5em; margin: 0; color: var(--figma-color-text-secondary, #536782); }
+    body { margin: 0; padding: 16px; color: var(--figma-color-text, #19263b); background: var(--figma-color-bg, white); }
+    main { display: grid; gap: 14px; }
+    h1 { margin: 0; font-size: 20px; line-height: 1.2; letter-spacing: -.02em; }
+    form, .field { display: grid; gap: 8px; }
+    label, summary { font-weight: 600; }
+    summary { cursor: pointer; }
+    details { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+    details[open] > summary { margin-bottom: 12px; }
+    textarea, input, select, button { font: inherit; }
+    textarea, input, select {
+      box-sizing: border-box; border: 1px solid var(--border); color: inherit;
+      background: var(--surface); border-radius: 6px; padding: 6px 9px;
+    }
+    textarea, input { width: 100%; }
+    textarea { min-height: 72px; resize: vertical; }
+    #program { min-height: 150px; font: 12px/1.6 ui-monospace, monospace; }
+    :focus-visible { outline: 2px solid var(--figma-color-border-brand, #3159c9); outline-offset: 2px; }
+    button {
+      background: var(--brand); color: var(--figma-color-text-onbrand, white);
+      border: 1px solid transparent; border-radius: 6px; padding: 6px 12px; cursor: pointer;
+    }
+    button.secondary { background: var(--surface); color: inherit; border-color: var(--border); }
+    button:disabled { opacity: .5; cursor: default; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .theme { margin-left: auto; }
+    #status, #settings-status { margin: 0; color: var(--muted); }
+    #status { min-height: 1.5em; }
     #status[data-error="true"] { color: var(--figma-color-text-danger, #a82f45); }
   </style>
 </head>
 <body>
-  <form id="render">
-    <label for="program">OpenUI Lang</label>
-    <textarea id="program" spellcheck="false" required>root = Card([header, message, actions])
+  <main>
+    <h1>OpenUI Figma</h1>
+    <details>
+      <summary>Endpoint settings</summary>
+      <form id="settings">
+        <label for="base-url">Base URL</label>
+        <input id="base-url" type="url" spellcheck="false" required>
+        <label for="model">Model</label>
+        <input id="model" spellcheck="false" required>
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" autocomplete="off">
+        <div class="controls"><button class="secondary" type="submit">Save settings</button></div>
+        <p id="settings-status" role="status"></p>
+      </form>
+    </details>
+    <form id="chat">
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt" placeholder="Design a dashboard for a product launch…" required></textarea>
+      <div class="controls">
+        <button id="generate" type="submit">Generate</button>
+        <button id="cancel" class="secondary" type="button" disabled>Cancel</button>
+        <label class="theme" for="theme">Canvas theme
+          <select id="theme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </div>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details>
+      <summary>OpenUI Lang source</summary>
+      <form id="render">
+        <textarea id="program" aria-label="OpenUI Lang source" spellcheck="false" required>root = Card([header, message, actions])
 header = CardHeader("Project overview", "A native Figma preview")
 message = TextContent("Paste an OpenUI program to render it here.")
 actions = Buttons([Button("Open report"), Button("Later", null, "secondary")])</textarea>
-    <div class="controls">
-      <label class="theme" for="theme">Canvas theme
-        <select id="theme">
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
-      <button id="submit" type="submit">Render</button>
-    </div>
-    <p id="status" role="status" aria-live="polite"></p>
-  </form>
-  <script>
-    const form = document.getElementById("render");
-    const source = document.getElementById("program");
-    const theme = document.getElementById("theme");
-    const submit = document.getElementById("submit");
-    const output = document.getElementById("status");
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (submit.disabled) return;
-      submit.disabled = true;
-      output.dataset.error = "false";
-      output.textContent = "Rendering…";
-      parent.postMessage({ pluginMessage: { type: "render", source: source.value, theme: theme.value } }, "*");
-    });
-    window.addEventListener("message", (event) => {
-      if (event.source && event.source !== parent) return;
-      const message = event.data?.pluginMessage;
-      if (message?.type !== "status" || typeof message.text !== "string") return;
-      output.textContent = message.text;
-      output.dataset.error = String(message.error === true);
-      submit.disabled = false;
-    });
-  </script>
+        <div class="controls"><button id="submit" type="submit">Render</button></div>
+      </form>
+    </details>
+  </main>
+  <!-- PANEL_SCRIPT -->
 </body>
 </html>

@@ -185,6 +185,11 @@ export class FigmaMock implements FigmaAPI {
   private nextId = 0;
   private readonly fonts = new Set<string>();
   private readonly images = new Map<string, string>();
+  private readonly storage = new Map<string, unknown>();
+  readonly clientStorage = {
+    getAsync: async (key: string) => this.storage.get(key),
+    setAsync: async (key: string, value: unknown) => { this.storage.set(key, value); },
+  };
   readonly stats = { created: 0, removed: 0, fontLoads: [] as FontName[] };
   readonly root: { readonly type: "DOCUMENT"; readonly children: MockPage[] } = {
     type: "DOCUMENT", children: [],
