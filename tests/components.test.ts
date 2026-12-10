@@ -46,3 +46,25 @@ test("dark mode restyles retained native layers, and bound field defaults are re
   expect(dark).not.toBe(light);
   expect(dark).toMatchSnapshot();
 });
+
+test("editable chart marks and slider tracks stay finite across large numeric ranges", async () => {
+  const figma = new FigmaMock();
+  const { root } = evaluateProgram(`
+    root = Stack([
+      BarChart(["A", "B"], [Series("First", [1e308, -1e308]), Series("Second", [1e308, -1e308])], "stacked"),
+      LineChart(["A", "B"], [Series("Extreme", [-1e308, 1e308])]),
+      ScatterChart([ScatterSeries("Points", [Point(-1e308, 1e308), Point(1e308, -1e308)])]),
+      RadialChart(["A", "B"], [1e308, 5e307]),
+      Slider("number", "continuous", -1e308, 1e308, null, [1e308])
+    ])
+  `);
+  expect(root).not.toBeNull();
+  await new FigmaRenderer(figma).render(root);
+  const native = serialize(figma.currentPage.children);
+  expect(native).toContain('VECTOR "Series 1 segment 1"');
+  expect(native).toContain('ELLIPSE "Point 1.2"');
+  expect(native).toContain('ELLIPSE "Ring 1"');
+  expect(native).toContain('ELLIPSE "Thumb 1"');
+  expect(native).toContain('RECTANGLE "Bar 2.2"');
+  expect(native).not.toMatch(/NaN|Infinity/);
+});

@@ -354,14 +354,20 @@ const builders: Record<DefaultComponent, Builder> = {
     { fill: state.selected ? p.muted : p.raised, width: 219, padding: [5, 7], radius: 4 }),
   Slider: ({ render, props, caption, palette: p }) => {
     const min = number(props.min);
-    const max = Math.max(min + 1, number(props.max, min + 1));
+    const max = Math.max(min, number(props.max, min + 1));
     const values = list(props.value ?? props.defaultValue);
-    const offsets = (values.length ? values : [min]).map((value) => clamp((number(value, min) - min) / (max - min), 0, 1) * 199);
+    const scale = Math.max(Math.abs(min), Math.abs(max)) || 1;
+    const lower = min / scale;
+    const span = max / scale - lower;
+    const offsets = (values.length ? values : [min]).map((value) =>
+      span ? (clamp(number(value, min), min, max) / scale - lower) / span * 199 : 0,
+    );
+    const high = offsets.reduce((largest, offset) => Math.max(largest, offset), 1);
     return render([
       ...caption("label", { size: 12, bold: true }),
       frame("Track", [
         rect("Rail", 210, 4, p.muted, 2, 0, 5),
-        rect("Value", Math.max(1, Math.max(...offsets)), 4, p.accent, 2, 0, 5),
+        rect("Value", high, 4, p.accent, 2, 0, 5),
         ...offsets.map((offset, i) => ellipse(`Thumb ${i + 1}`, 11, 11, p.accent, offset, 1.5)),
       ], { layout: "free", width: 210, height: 14 }),
       frame("Range", [label("Minimum", text(min), p.secondary, { size: 11 }), label("Maximum", text(max), p.secondary, { size: 11 })],

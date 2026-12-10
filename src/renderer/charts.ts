@@ -15,17 +15,31 @@ const colorFor = (index: number) => chartColors[index % chartColors.length];
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 function path(key: string, points: XY[], stroke?: RGB, fill?: RGB, closed = false) {
-  const left = Math.min(...points.map(([x]) => x));
-  const top = Math.min(...points.map(([, y]) => y));
+  let left = points[0][0];
+  let top = points[0][1];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+  }
   const data = points.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${round(x - left)} ${round(y - top)}`).join(" ");
   return { ...vector(key, closed ? `${data} Z` : data, stroke, fill), position: { x: left, y: top } };
 }
 
+function normalize<T extends number | null>(rows: T[][]): (number | T)[][] {
+  let scale = 0;
+  for (const values of rows) {
+    for (const value of values) scale = Math.max(scale, Math.abs(value ?? 0));
+  }
+  // Scaling before summing stacks or subtracting bounds prevents overflow.
+  return rows.map((values) => values.map((value) => value === null ? value : value / (scale || 1)));
+}
+
 function data(value: unknown): Dataset[] {
-  return elements(value).map(({ props }) => ({
-    name: text(props.category),
-    values: list(props.values).map((value) => typeof value === "number" && Number.isFinite(value) ? value : null),
-  }));
+  const series = elements(value);
+  const rows = normalize(series.map(({ props }) =>
+    list(props.values).map((value) => typeof value === "number" && Number.isFinite(value) ? value : null),
+  ));
+  return series.map(({ props }, i) => ({ name: text(props.category), values: rows[i] }));
 }
 
 function extent(rows: (number | null)[][], stacked: boolean): [number, number] {
@@ -150,8 +164,8 @@ function radar(series: Dataset[], count: number, height: number, palette: Palett
 
 function scatter(datasets: ElementNode[], height: number): View[] {
   const points = datasets.map((dataset) => elements(dataset.props.points));
-  const xs = points.map((set) => set.map((point) => number(point.props.x)));
-  const ys = points.map((set) => set.map((point) => number(point.props.y)));
+  const xs = normalize(points.map((set) => set.map((point) => number(point.props.x))));
+  const ys = normalize(points.map((set) => set.map((point) => number(point.props.y))));
   const [minX, maxX] = extent(xs, false);
   const [minY, maxY] = extent(ys, false);
   return points.reduce<View[]>((marks, set, series) => {
@@ -183,7 +197,7 @@ function proportions(values: number[], kind: string, donut: boolean, semi: boole
       const diameter = height - 2 * index * thickness;
       marks.push(ellipse(`Ring ${index + 1}`, diameter, diameter, color, (WIDTH - diameter) / 2, (height - diameter) / 2, {
         startingAngle: -Math.PI / 2,
-        endingAngle: -Math.PI / 2 + TAU * value / max,
+        endingAngle: -Math.PI / 2 + TAU * (value / max),
         innerRadius: Math.max(0, 1 - 2 * (thickness - Math.min(2, thickness / 3)) / diameter),
       }));
     } else {

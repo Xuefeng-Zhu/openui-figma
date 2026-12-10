@@ -69,7 +69,7 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   node.cornerRadius = style.radius ?? 0;
 
   if (style.width !== undefined || style.height !== undefined) {
-    node.resize(style.width ?? node.width, style.height ?? node.height);
+    node.resize(style.width ?? Math.max(node.width, 0.01), style.height ?? Math.max(node.height, 0.01));
   }
   if (layout === "NONE") return;
 
