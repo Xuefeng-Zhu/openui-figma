@@ -4,10 +4,11 @@ import type { FigmaLibrary } from "../figma-library";
 import { componentView, type ComponentOptions } from "./components";
 import { loadFonts, reconcile } from "./reconcile";
 import type { ToolActivity } from "../protocol";
-import { frame, label, themes, type Activation, type Theme } from "./view";
+import { frame, label, resolvePalette, type Activation, type Theme, type ThemeTokens } from "./view";
 
 export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors"> {
   theme?: Theme;
+  tokens?: ThemeTokens;
   streaming?: boolean;
   tools?: ToolActivity[];
   retryTool?: (statement: string) => void | Promise<void>;
@@ -33,10 +34,10 @@ export class FigmaRenderer {
     return this.activations.get(nodeId);
   }
 
-  render(root: ElementNode | null, { theme = "light", streaming = false, tools = [], retryTool, ...components }: RenderOptions = {}): Promise<NativeFrame | null> {
+  render(root: ElementNode | null, { theme = "light", streaming = false, tokens, tools = [], retryTool, ...components }: RenderOptions = {}): Promise<NativeFrame | null> {
     const update = this.pending.then(async () => {
       if (streaming && !root) return null;
-      const palette = themes[theme];
+      const palette = resolvePalette(theme, { ...this.library?.getThemeTokens(theme), ...tokens });
       if (root || tools.length) await loadFonts(this.api);
       const children = root ? [componentView(root, root.statementId ?? root.componentId ?? "root", palette, undefined, { ...components, library: this.library })] : [];
       for (const tool of tools) {

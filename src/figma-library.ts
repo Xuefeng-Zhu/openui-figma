@@ -3,6 +3,7 @@ import type { ToolProviderInput } from "@openuidev/lang-core/runtime";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type LibraryDescription } from "./library";
 import type { ComponentBuilder } from "./renderer/components";
+import { resolvePalette, type Theme, type ThemeTokens } from "./renderer/view";
 import { withLocalTools } from "./tool-provider";
 
 export type FigmaLibrarySpec = LibrarySpec & LibraryDescription;
@@ -30,6 +31,7 @@ const reserved = new Set([
 export class FigmaLibrary {
   private readonly components = new Map<string, FigmaComponent>();
   private readonly actions = new Map<string, FigmaAction>();
+  private readonly themes = new Map<Theme, ThemeTokens>();
   private provider = withLocalTools();
   private descriptors: ToolSpec[] = [];
   private runtimeLibrary?: ReturnType<typeof libraryFromDescription>;
@@ -57,6 +59,16 @@ export class FigmaLibrary {
     this.actions.set(name, action);
     this.runtimeLibrary = undefined;
     return this;
+  }
+
+  setThemeTokens(theme: Theme, tokens: ThemeTokens): this {
+    resolvePalette(theme, tokens);
+    this.themes.set(theme, { ...tokens, ...(tokens.chart ? { chart: [...tokens.chart] } : {}) });
+    return this;
+  }
+
+  getThemeTokens(theme: Theme): Readonly<ThemeTokens> | undefined {
+    return this.themes.get(theme);
   }
 
   setToolProvider(provider: ToolProviderInput, descriptors: ToolSpec[] = []): this {

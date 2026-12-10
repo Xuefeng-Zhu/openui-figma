@@ -468,3 +468,19 @@ next = Button("Continue", @ToAssistant("Continue"))
   await select(layer(retained, "next"));
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source: merged }) }));
 });
+
+test("the plugin applies per-mode canvas, component and chart tokens", async () => {
+  const { send, canvas } = await plugin((library) => library.setThemeTokens("dark", {
+    canvas: "#102030", surface: "#202040", raised: "#304050", chart: ["#ff55aa"],
+  }));
+  const source = 'root = Stack([chart])\nchart = BarChart(["Jan"], [Series("Builds", [2])])';
+  await send({ type: "render", theme: "light", source });
+  const original = canvas();
+  const chart = layer(original, "chart");
+  expect(serialize([original])).toContain("fill=#eef1f6");
+  await send({ type: "render", theme: "dark", source });
+  expect(canvas()).toBe(original);
+  expect(layer(original, "chart")).toBe(chart);
+  const dark = serialize([original]);
+  for (const color of ["#102030", "#202040", "#304050", "#ff55aa"]) expect(dark).toContain(`fill=${color}`);
+});

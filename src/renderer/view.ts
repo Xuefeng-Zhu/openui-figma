@@ -14,12 +14,28 @@ function palette(colors: string[]) {
   return { canvas, surface, raised, muted, border, text, secondary, accent, onAccent, danger, success, warning };
 }
 
-export const themes = {
+const themes = {
   light: palette(["eef1f6", "ffffff", "f8fafc", "e9eef5", "d7e0eb", "19263b", "536782", "3159c9", "ffffff", "b63349", "157553", "94621e"]),
   dark: palette(["111722", "1c2534", "242f41", "303e53", "3b4c64", "eef3fb", "aabdd5", "adc2ff", "18254a", "ff9aa8", "6bd4aa", "efc381"]),
 };
-export type Palette = typeof themes.light;
-export const chartColors = ["5682ed", "1da382", "e39538", "a273e2", "da647e", "4696a8"].map(color);
+type ColorTokens = typeof themes.light;
+export type Palette = ColorTokens & { chart: readonly RGB[] };
+export type ThemeTokens = Partial<Record<keyof ColorTokens, string>> & { chart?: readonly string[] };
+
+const chartColors = ["5682ed", "1da382", "e39538", "a273e2", "da647e", "4696a8"].map(color);
+
+export function resolvePalette(theme: Theme, { chart, ...tokens }: ThemeTokens = {}): Palette {
+  function token(value: string, name: string) {
+    if (!/^#[\da-f]{6}$/i.test(value)) throw new Error(`Theme token "${name}" must be a six-digit hex color.`);
+    return color(value.slice(1));
+  }
+
+  const base = { ...themes[theme] };
+  for (const key of Object.keys(base) as (keyof ColorTokens)[]) {
+    if (tokens[key] !== undefined) base[key] = token(tokens[key], key);
+  }
+  return { ...base, chart: chart?.length ? chart.map((value) => token(value, "chart")) : chartColors };
+}
 
 export function solid(color: RGB): SolidPaint {
   return { type: "SOLID", color };
