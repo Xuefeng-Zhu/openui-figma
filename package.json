@@ -1,0 +1,21 @@
+{
+  "name": "openui-figma",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run --pool=forks --no-file-parallelism"
+  },
+  "dependencies": {
+    "@openuidev/lang-core": "1.3.0"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "1.143.0",
+    "@types/node": "^22",
+    "esbuild": "^0.25",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
