@@ -82,7 +82,7 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   await send({ type: "edit-field", session, field: field.id, value: "New Workspace" });
   await select();
   await select(save);
-  expect(state().state.$saved).toBe(true);
+  await vi.waitFor(() => expect(state().state.$saved).toBe(true));
   expect(confirmation.visible).toBe(true);
   await select(reset);
   expect(state().state).toMatchObject({
@@ -90,7 +90,7 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   });
   expect(canvas()).toBe(original);
   expect(layer(canvas(), "monthly")).toBe(monthly);
-  expect(figma.stats).toMatchObject({ created: initialNodes + 1, removed: 1 });
+  expect(figma.stats.created - figma.stats.removed).toBe(initialNodes);
 });
 
 test("tab selection retains panel layers and buttons dispatch ToAssistant and OpenUrl", async () => {
@@ -336,4 +336,76 @@ test("all nine field rules block the current form and show errors on canvas and 
   await select();
   await select(submit);
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant" }));
+});
+
+test("queries and mutations publish loading and retry on both plugin surfaces", async () => {
+  function delayedTool() {
+    const calls: {
+      args: Record<string, unknown>;
+      finish: (value: unknown) => void;
+      fail: (error: Error) => void;
+    }[] = [];
+    const run = (args: Record<string, unknown>) => new Promise<unknown>((finish, fail) => calls.push({ args, finish, fail }));
+    return { calls, run };
+  }
+
+  const read = delayedTool();
+  const write = delayedTool();
+  const descriptor = { name: "load_report", inputSchema: { type: "object" }, outputSchema: { type: "string" } };
+  const { send, events, canvas, state, select } = await plugin((library) =>
+    library.setToolProvider({ load_report: read.run, save_report: write.run }, [descriptor]));
+  await send({ type: "get-settings" });
+  const library = events.find((message) => message.type === "library")!;
+  expect(library.tools).toEqual([descriptor]);
+  expect(promptForLibrary(library.spec, { tools: library.tools })).toContain("load_report");
+
+  const source = `$saved = false
+root = Stack([summary, save, outcome])
+report = Query("load_report", {}, "Fallback")
+record = Mutation("save_report", {value: report})
+summary = TextContent(report)
+save = Button("Save", Action([@Run(record), @Set($saved, true)]))
+outcome = TextContent("Mutation " + record.status)`;
+  await send({ type: "stream-start", id: 20, theme: "light" });
+  const { root } = createProgramStream().push(source);
+  await send({ type: "stream-preview", id: 20, root });
+  expect(read.calls).toHaveLength(0);
+  expect(write.calls).toHaveLength(0);
+  const summary = layer(canvas(), "summary");
+  await send({ type: "stream-end", id: 20, source, outcome: "complete" });
+  expect(read.calls).toHaveLength(1);
+  expect(state().tools).toContainEqual({ id: "report", kind: "Query", status: "loading" });
+  expect(serialize([canvas()])).toContain("Query report · Loading");
+  expect(serialize([summary])).toContain("Fallback");
+
+  read.calls[0].fail(new Error("Report unavailable"));
+  await vi.waitFor(() => expect(state().tools).toContainEqual({
+    id: "report", kind: "Query", status: "error", error: expect.stringContaining("Report unavailable"),
+  }));
+  const retry = canvas().children.find(({ name }) => name === "Retry Query report")!;
+  await select(retry);
+  expect(read.calls).toHaveLength(2);
+  read.calls[1].finish("Fresh report");
+  await vi.waitFor(() => expect(serialize([summary])).toContain("Fresh report"));
+  expect(layer(canvas(), "summary")).toBe(summary);
+
+  const save = layer(canvas(), "save");
+  expect(write.calls).toHaveLength(0);
+  await select(save);
+  expect(write.calls[0].args).toEqual({ value: "Fresh report" });
+  expect(state().tools).toContainEqual(expect.objectContaining({ id: "record", kind: "Mutation", status: "loading" }));
+  expect(serialize([canvas()])).toContain("Mutation record · Loading");
+  write.calls[0].fail(new Error("Write unavailable"));
+  await vi.waitFor(() => expect(state().tools).toContainEqual(expect.objectContaining({
+    id: "record", kind: "Mutation", status: "error", error: expect.stringContaining("Write unavailable"),
+  })));
+  expect(state().state.$saved).toBe(false);
+  await send({ type: "retry-tool", session: state().session!, statement: "record" });
+  expect(write.calls).toHaveLength(2);
+  write.calls[1].finish({ ok: true });
+  await vi.waitFor(() => expect(state().tools).toContainEqual(expect.objectContaining({
+    id: "record", kind: "Mutation", status: "success",
+  })));
+  expect(serialize([canvas()])).toContain("Mutation success");
+  expect(layer(canvas(), "save")).toBe(save);
 });

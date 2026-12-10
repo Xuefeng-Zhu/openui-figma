@@ -65,7 +65,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     const fields: Record<string, { addEventListener?: unknown; value?: string; disabled?: boolean; textContent?: string; dataset?: Record<string, string> }> = {
       "new-page": { addEventListener() {} }, "at-selection": { addEventListener() {} },
       clear: { addEventListener() {} }, detach: { addEventListener() {} },
-      diagnostics: {}, fields: {}, "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
+      diagnostics: {}, "tool-activity": {}, fields: {}, "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
       settings: { addEventListener() {} },
       chat: { addEventListener: (_event: string, handler: typeof submit) => { startChat = handler; } },
       prompt: {},

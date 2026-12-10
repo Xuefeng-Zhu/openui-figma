@@ -1,3 +1,4 @@
+import type { ToolSpec } from "@openuidev/lang-core";
 import type { FigmaLibrarySpec } from "../figma-library";
 import { promptForLibrary } from "../prompt";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
@@ -6,6 +7,7 @@ import { recordings } from "./recordings";
 import { replayTokens } from "./replay";
 import { statePanel } from "./state";
 import { streamProgram } from "./stream";
+import { toolPanel } from "./tools";
 
 function field<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -30,6 +32,7 @@ const newPage = field<HTMLButtonElement>("new-page");
 const atSelection = field<HTMLButtonElement>("at-selection");
 const clear = field<HTMLButtonElement>("clear");
 const detach = field<HTMLButtonElement>("detach");
+const showTools = toolPanel(field("tool-activity"), send);
 const showState = statePanel(field("fields"), field("state-values"), send);
 const exampleButtons = recordings.map((recording) => {
   const button = document.createElement("button");
@@ -48,6 +51,7 @@ const exampleButtons = recordings.map((recording) => {
   return button;
 });
 let librarySpec: FigmaLibrarySpec | undefined;
+let toolSpecs: ToolSpec[] = [];
 let active: AbortController | undefined;
 let sequence = 0;
 let rendering = false;
@@ -118,7 +122,7 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
 
 async function submitTurn(content: string, previous: ChatMessage[]) {
   const turn = [...previous, { role: "user" as const, content }];
-  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal, undefined, promptForLibrary(librarySpec)));
+  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal, undefined, promptForLibrary(librarySpec, toolSpecs.length ? { tools: toolSpecs } : undefined)));
   if (answer?.trim()) {
     history = [...turn, { role: "assistant", content: answer }];
     conversations.set(answer, history);
@@ -180,6 +184,7 @@ window.addEventListener("message", (event) => {
   const message = event.data?.pluginMessage as PluginMessage | undefined;
   if (message?.type === "library") {
     librarySpec = message.spec;
+    toolSpecs = message.tools;
   } else if (message?.type === "settings") {
     fillSettings(message.settings);
     if (message.saved) settingsStatus.textContent = "Settings saved.";
@@ -199,6 +204,7 @@ window.addEventListener("message", (event) => {
     }));
   } else if (message?.type === "canvas-state") {
     showState(message);
+    showTools(message);
   } else if (message?.type === "to-assistant") {
     continueChat(message.action);
   } else if (message?.type === "stream-finished" && message.id === sequence) {

@@ -1,7 +1,9 @@
-import { ACTION_STEPS, type ActionEvent, type LibraryJSONSchema, type LibrarySpec } from "@openuidev/lang-core";
+import { ACTION_STEPS, type ActionEvent, type LibraryJSONSchema, type LibrarySpec, type ToolSpec } from "@openuidev/lang-core";
+import type { ToolProviderInput } from "@openuidev/lang-core/runtime";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type LibraryDescription } from "./library";
 import type { ComponentBuilder } from "./renderer/components";
+import { withLocalTools } from "./tool-provider";
 
 export type FigmaLibrarySpec = LibrarySpec & LibraryDescription;
 
@@ -28,6 +30,8 @@ const reserved = new Set([
 export class FigmaLibrary {
   private readonly components = new Map<string, FigmaComponent>();
   private readonly actions = new Map<string, FigmaAction>();
+  private provider = withLocalTools();
+  private descriptors: ToolSpec[] = [];
   private runtimeLibrary?: ReturnType<typeof libraryFromDescription>;
 
   private checkRegistration(name: string, signature: string) {
@@ -53,6 +57,20 @@ export class FigmaLibrary {
     this.actions.set(name, action);
     this.runtimeLibrary = undefined;
     return this;
+  }
+
+  setToolProvider(provider: ToolProviderInput, descriptors: ToolSpec[] = []): this {
+    this.provider = withLocalTools(provider);
+    this.descriptors = [...descriptors];
+    return this;
+  }
+
+  getToolProvider() {
+    return this.provider;
+  }
+
+  getToolSpecs(): ToolSpec[] {
+    return [...this.descriptors];
   }
 
   handlerFor(name: string): FigmaAction["handle"] | undefined {

@@ -1,19 +1,31 @@
-import type { ActionEvent, OpenUIError } from "@openuidev/lang-core";
-import { createRendererRuntime, type ToolProviderInput } from "@openuidev/lang-core/runtime";
+import { ACTION_STEPS, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
-import type { FieldValue } from "./protocol";
+import type { FieldValue, ToolActivity } from "./protocol";
 
-const localTools: ToolProviderInput = Object.assign(Object.create(null), {
-  async validate_workspace_name({ name }: Record<string, unknown>) {
-    if (typeof name !== "string" || !name.trim()) throw new Error("Enter a workspace name before saving.");
-    return { name: name.trim() };
-  },
-});
+function toolActivity(result: ParseResult | null, view: RendererView): ToolActivity[] {
+  const manager = view.queryManager;
+  const snapshot = manager.getSnapshot();
+  const errors = new Map(snapshot.__openui_errors.map((error) => [error.statementId, error.message]));
+  const activity: ToolActivity[] = [];
+  for (const { statementId: id } of result?.queryStatements ?? []) {
+    const error = errors.get(id);
+    if (snapshot.__openui_loading.includes(id)) activity.push({ id, kind: "Query", status: "loading" });
+    else if (error) activity.push({ id, kind: "Query", status: "error", error });
+  }
+  for (const { statementId: id } of result?.mutationStatements ?? []) {
+    const status = manager.getMutationResult(id)?.status;
+    if (status && status !== "idle") activity.push({ id, kind: "Mutation", status, error: status === "error" ? errors.get(id) : undefined });
+  }
+  return activity;
+}
 
 export class InteractiveProgram {
   private readonly runtime;
+  private currentView?: RendererView;
+  private mounted = false;
   private unsubscribe?: () => void;
   private errors: OpenUIError[] = [];
   private readonly validation: FormValidation = { edited: new Set(), submitted: new Set() };
@@ -25,17 +37,19 @@ export class InteractiveProgram {
   ) {
     this.runtime = createRendererRuntime({
       library: library.toRuntimeLibrary(),
-      toolProvider: () => localTools,
-      callbacks: () => ({ onAction, onError: (errors) => { this.errors = errors; } }),
+      toolProvider: () => library.getToolProvider(),
+      callbacks: () => ({ onAction: (event) => { if (this.mounted) onAction(event); }, onError: (errors) => { this.errors = errors; } }),
     });
   }
 
   mount(onChange: () => void) {
+    this.mounted = true;
     this.runtime.mount();
     this.unsubscribe = this.runtime.subscribe(onChange);
   }
 
   dispose() {
+    this.mounted = false;
     this.unsubscribe?.();
     this.runtime.unmount();
   }
@@ -45,12 +59,23 @@ export class InteractiveProgram {
     this.runtime.commit();
     const { tree: { root }, view } = this.runtime.render(this.source, false);
     this.runtime.commit();
+    this.currentView = view;
     const display = root && prepareInteractions(root, view, this.validation);
     this.edits = display?.edits ?? new Map();
     return {
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
-      state: view.store.getSnapshot(), errors: this.errors,
+      state: view.store.getSnapshot(), errors: this.errors, tools: toolActivity(this.runtime.getParseResult(), view),
     };
+  }
+
+  retryTool(id: string) {
+    const view = this.currentView;
+    if (!view) return;
+    const retry = toolActivity(this.runtime.getParseResult(), view).find((tool) => tool.id === id && tool.status === "error");
+    if (retry?.kind === "Query") view.queryManager.invalidate([id]);
+    else if (retry?.kind === "Mutation") {
+      return view.triggerAction("Retry", undefined, { steps: [{ type: ACTION_STEPS.Run, statementId: id, refType: "mutation" }] });
+    }
   }
 
   edit(field: string, value: FieldValue) {

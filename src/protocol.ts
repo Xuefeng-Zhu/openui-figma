@@ -1,4 +1,4 @@
-import type { ElementNode, OpenUIError } from "@openuidev/lang-core";
+import type { ElementNode, OpenUIError, ToolSpec } from "@openuidev/lang-core";
 import type { FigmaLibrarySpec } from "./figma-library";
 import type { Theme } from "./renderer/view";
 
@@ -28,6 +28,13 @@ export interface PanelField {
   step?: number;
 }
 
+export interface ToolActivity {
+  id: string;
+  kind: "Query" | "Mutation";
+  status: "loading" | "error" | "success";
+  error?: string;
+}
+
 export interface AssistantAction {
   source: string;
   text: string;
@@ -39,6 +46,7 @@ export type RenderPlacement = "current" | "new-page" | "selection";
 
 export type PanelMessage =
   | { type: "get-settings" }
+  | { type: "retry-tool"; session: number; statement: string }
   | { type: "edit-field"; session: number; field: string; value: FieldValue }
   | { type: "save-settings"; settings: EndpointSettings }
   | { type: "render"; source: string; theme: Theme; placement?: RenderPlacement }
@@ -48,10 +56,10 @@ export type PanelMessage =
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
 
 export type PluginMessage =
-  | { type: "library"; spec: FigmaLibrarySpec }
+  | { type: "library"; spec: FigmaLibrarySpec; tools: ToolSpec[] }
   | { type: "diagnostics"; errors: OpenUIError[] }
   | { type: "stream-finished"; id: number }
-  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[] }
+  | { type: "canvas-state"; session: number | null; state: Record<string, unknown>; fields: PanelField[]; tools: ToolActivity[] }
   | { type: "to-assistant"; action: AssistantAction }
   | { type: "settings"; settings: EndpointSettings; saved: boolean }
   | { type: "status"; text: string; error: boolean; id?: number };
@@ -67,11 +75,13 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const hasId = "id" in value && typeof value.id === "number" && Number.isSafeInteger(value.id);
   const hasTheme = "theme" in value && (value.theme === "light" || value.theme === "dark");
+  const hasSession = "session" in value && typeof value.session === "number" && Number.isSafeInteger(value.session);
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
     case "get-settings": return true;
+    case "retry-tool": return hasSession && "statement" in value && typeof value.statement === "string";
     case "edit-field":
-      return "session" in value && typeof value.session === "number" && Number.isSafeInteger(value.session) &&
+      return hasSession &&
         "field" in value && typeof value.field === "string" &&
         "value" in value && (typeof value.value === "string" || typeof value.value === "boolean");
     case "save-settings": return "settings" in value && isSettings(value.settings);

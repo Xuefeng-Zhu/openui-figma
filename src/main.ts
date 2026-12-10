@@ -5,7 +5,7 @@ import { InteractiveProgram } from "./interactive-program";
 import { pluginLibrary } from "./plugin-config";
 import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
-import type { Theme } from "./renderer/view";
+import type { Activation, Theme } from "./renderer/view";
 
 interface Surface {
   renderer: FigmaRenderer;
@@ -56,7 +56,7 @@ function publishState() {
   post({ type: "diagnostics", errors: stream?.page.id === id ? stream.diagnostics : surface?.rejectedDiagnostics ?? surface?.view?.errors ?? [] });
   post({
     type: "canvas-state", session: view ? surface?.program?.id ?? null : null,
-    fields: view?.fields ?? [], state: view?.state ?? {},
+    fields: view?.fields ?? [], state: view?.state ?? {}, tools: view?.tools ?? [],
   });
 }
 
@@ -80,7 +80,7 @@ function handleAction(source: string, event: ActionEvent) {
 async function redraw(page: NativePage, surface: Surface, program: InteractiveProgram) {
   if (surface.program !== program || stream?.page.id === page.id || page.removed) return;
   const view = program.render();
-  await surface.renderer.render(view.root, { theme: surface.theme, actions: view.actions, fieldErrors: view.fieldErrors });
+  await surface.renderer.render(view.root, renderOptions(surface.theme, program, view));
   const previousError = surface.view?.errors[0]?.message;
   surface.view = view;
   if (page.id === figma.currentPage.id) {
@@ -97,6 +97,27 @@ function scheduleUpdate(page: NativePage, surface: Surface, program: Interactive
     surface.queued = false;
     await redraw(page, surface, program);
   });
+}
+
+function renderOptions(theme: Theme, program: InteractiveProgram, view: ReturnType<InteractiveProgram["render"]>) {
+  return {
+    theme, actions: view.actions, fieldErrors: view.fieldErrors, tools: view.tools,
+    retryTool: (statement: string) => program.retryTool(statement),
+  };
+}
+
+async function activate(page: NativePage, surface: Surface, program: InteractiveProgram, action?: Activation) {
+  if (!action) return;
+  // A pending tool must leave the queue available to paint loading status and accept panel events.
+  const completion = action();
+  if (completion) {
+    void completion.catch((error: unknown) => {
+      if (surface.program === program && figma.currentPage.id === page.id && !stream) {
+        report(error instanceof Error ? error.message : "The action failed.", true);
+      }
+    }).finally(() => scheduleUpdate(page, surface, program));
+  }
+  await redraw(page, surface, program);
 }
 
 interface RenderRequest {
@@ -139,7 +160,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   surface = surfaceFor(page);
   let canvas;
   try {
-    canvas = await surface.renderer.render(view.root, { theme, actions: view.actions, fieldErrors: view.fieldErrors });
+    canvas = await surface.renderer.render(view.root, renderOptions(theme, program, view));
     if (canvas) {
       canvas.setPluginData(canvasKey, "1");
       if (origin) {
@@ -225,8 +246,7 @@ figma.on("selectionchange", () => {
   if (!id || !surface || !program) return;
   void enqueue(async () => {
     if (surface.program !== program || stream?.page.id === page.id || figma.currentPage.id !== page.id) return;
-    await surface.renderer.actionFor(id)?.();
-    await redraw(page, surface, program);
+    await activate(page, surface, program, surface.renderer.actionFor(id));
   });
 });
 
@@ -236,7 +256,7 @@ figma.ui.onmessage = (message: unknown) => {
     switch (message.type) {
       case "get-settings": {
         const saved: unknown = await figma.clientStorage.getAsync(settingsKey);
-        post({ type: "library", spec: pluginLibrary.toSpec() });
+        post({ type: "library", spec: pluginLibrary.toSpec(), tools: pluginLibrary.getToolSpecs() });
         post({ type: "settings", settings: isSettings(saved) ? saved : defaultSettings, saved: false });
         break;
       }
@@ -253,6 +273,15 @@ figma.ui.onmessage = (message: unknown) => {
         if (stream) report("Finish the current stream before changing the canvas.", true);
         else canvasCommand(message.command);
         break;
+      case "retry-tool": {
+        const page = figma.currentPage;
+        const surface = pages.get(page.id);
+        const program = surface?.program;
+        if (surface && program?.id === message.session && stream?.page.id !== page.id) {
+          await activate(page, surface, program, () => program.retryTool(message.statement));
+        }
+        break;
+      }
       case "edit-field": {
         const page = figma.currentPage;
         const surface = pages.get(page.id);

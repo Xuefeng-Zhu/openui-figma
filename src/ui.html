@@ -49,6 +49,9 @@
     #state-values { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
     .example span { font-size: 11px; color: var(--muted); }
     button.example:hover:not(:disabled) { border-color: var(--brand); }
+    #tool-activity { display: grid; gap: 6px; }
+    #tool-activity[hidden] { display: none; }
+    #tool-activity p { margin: 0; overflow-wrap: anywhere; }
     #diagnostics { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
     #diagnostics li + li { margin-top: 6px; }
     #status[data-error="true"] { color: var(--figma-color-text-danger, #a82f45); }
@@ -85,6 +88,7 @@
       </div>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
+    <section id="tool-activity" aria-label="Tool activity" hidden></section>
     <ul id="diagnostics" aria-label="OpenUI diagnostics" aria-live="polite" hidden></ul>
     <details open>
       <summary>Offline examples</summary>

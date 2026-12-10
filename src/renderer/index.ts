@@ -3,11 +3,14 @@ import type { FigmaAPI, NativeFrame, NativePage } from "../figma-api";
 import type { FigmaLibrary } from "../figma-library";
 import { componentView, type ComponentOptions } from "./components";
 import { loadFonts, reconcile } from "./reconcile";
-import { frame, themes, type Activation, type Theme } from "./view";
+import type { ToolActivity } from "../protocol";
+import { frame, label, themes, type Activation, type Theme } from "./view";
 
 export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors"> {
   theme?: Theme;
   streaming?: boolean;
+  tools?: ToolActivity[];
+  retryTool?: (statement: string) => void | Promise<void>;
 }
 
 export class FigmaRenderer {
@@ -30,13 +33,28 @@ export class FigmaRenderer {
     return this.activations.get(nodeId);
   }
 
-  render(root: ElementNode | null, { theme = "light", streaming = false, ...components }: RenderOptions = {}): Promise<NativeFrame | null> {
+  render(root: ElementNode | null, { theme = "light", streaming = false, tools = [], retryTool, ...components }: RenderOptions = {}): Promise<NativeFrame | null> {
     const update = this.pending.then(async () => {
       if (streaming && !root) return null;
       const palette = themes[theme];
-      if (root) await loadFonts(this.api);
+      if (root || tools.length) await loadFonts(this.api);
       const children = root ? [componentView(root, root.statementId ?? root.componentId ?? "root", palette, undefined, { ...components, library: this.library })] : [];
-      const views = root ? [
+      for (const tool of tools) {
+        if (tool.status === "success") continue;
+        const heading = `${tool.kind} ${tool.id}`;
+        const contents = tool.status === "loading"
+          ? [label("Loading", `${heading} · Loading…`, palette.secondary)]
+          : [
+            label("Tool error", tool.error ?? `${heading} failed`, palette.danger, { width: 300 }),
+            label("Retry instructions", "Select this layer to retry", palette.text, { size: 12 }),
+          ];
+        children.push({
+          ...frame(`tool:${tool.id}`, contents, { padding: 12, fill: palette.surface, radius: 8 },
+            tool.status === "loading" ? `${heading} · Loading` : `Retry ${heading}`),
+          activate: tool.status === "error" && retryTool ? () => retryTool(tool.id) : undefined,
+        });
+      }
+      const views = children.length ? [
         frame("canvas", children, { fill: palette.canvas, padding: 24, radius: 16 }, "OpenUI"),
       ] : [];
       this.activations.clear();
