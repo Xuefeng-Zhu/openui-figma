@@ -76,7 +76,10 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     const parent = { postMessage: (message: { pluginMessage: unknown }) => { requests.push(message.pluginMessage); } };
     const window = { addEventListener: (_event: string, handler: typeof receive) => { receive = handler; } };
     runInNewContext(script, {
-      document: { getElementById: (id: keyof typeof fields) => fields[id] },
+      document: {
+        getElementById: (id: string) => id === "examples" ? { append() {} } : fields[id],
+        createElement: () => ({ append() {}, addEventListener() {} }),
+      },
       parent,
       window,
     });

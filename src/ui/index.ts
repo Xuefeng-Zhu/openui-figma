@@ -1,5 +1,7 @@
 import { defaultSettings, type EndpointSettings, type PanelMessage, type PluginMessage } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
+import { recordings } from "./recordings";
+import { replayTokens } from "./replay";
 import { streamProgram } from "./stream";
 
 function field<T extends HTMLElement>(id: string): T {
@@ -19,6 +21,22 @@ const settingsStatus = field<HTMLElement>("settings-status");
 const generate = field<HTMLButtonElement>("generate");
 const submit = field<HTMLButtonElement>("submit");
 const cancel = field<HTMLButtonElement>("cancel");
+const gallery = field("examples");
+const exampleButtons = recordings.map((recording) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "example secondary";
+  const title = document.createElement("strong");
+  const description = document.createElement("span");
+  title.textContent = recording.name;
+  description.textContent = recording.description;
+  button.append(title, description);
+  gallery.append(button);
+  button.addEventListener("click", () => {
+    void play(`Replaying ${recording.name}…`, (signal) => replayTokens(recording.trace, signal));
+  });
+  return button;
+});
 let active: AbortController | undefined;
 let sequence = 0;
 let rendering = false;
@@ -37,6 +55,7 @@ function status(text: string, error = false) {
 function updateControls() {
   generate.disabled = submit.disabled = !!active || rendering;
   cancel.disabled = !active || active.signal.aborted;
+  for (const button of exampleButtons) button.disabled = generate.disabled;
 }
 
 function readSettings(): EndpointSettings {
@@ -60,29 +79,34 @@ field("settings").addEventListener("submit", (event) => {
   }
 });
 
-field("chat").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const content = prompt.value.trim();
-  if (!content || active || rendering) return;
+async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterable<string>) {
+  if (active || rendering) return;
   const controller = new AbortController();
   active = controller;
   const id = ++sequence;
-  const turn = [...history, { role: "user" as const, content }];
-  status("Streaming response…");
+  status(label);
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
-    chatTokens(readSettings(), turn, controller.signal), controller, send);
+    tokens(controller.signal), controller, send);
   if (result.source) source.value = result.source;
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
     status(result.error ?? "Stream cancelled.", !!result.error);
-  }
-  else {
-    if (result.source.trim()) history = [...turn, { role: "assistant", content: result.source }];
+  } else {
     status("Finishing render…");
   }
   active = undefined;
   updateControls();
+  return !result.error && !controller.signal.aborted ? result.source : undefined;
+}
+
+field("chat").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const content = prompt.value.trim();
+  if (!content) return;
+  const turn = [...history, { role: "user" as const, content }];
+  const answer = await play("Streaming response…", (signal) => chatTokens(readSettings(), turn, signal));
+  if (answer?.trim()) history = [...turn, { role: "assistant", content: answer }];
 });
 
 cancel.addEventListener("click", () => {

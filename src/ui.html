@@ -39,6 +39,10 @@
     .theme { margin-left: auto; }
     #status, #settings-status { margin: 0; color: var(--muted); }
     #status { min-height: 1.5em; }
+    #examples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .example { display: grid; align-content: start; gap: 2px; text-align: left; }
+    .example span { font-size: 11px; color: var(--muted); }
+    button.example:hover:not(:disabled) { border-color: var(--brand); }
     #status[data-error="true"] { color: var(--figma-color-text-danger, #a82f45); }
   </style>
 </head>
@@ -73,6 +77,10 @@
       </div>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
+    <details open>
+      <summary>Offline examples</summary>
+      <div id="examples"></div>
+    </details>
     <details>
       <summary>OpenUI Lang source</summary>
       <form id="render">
