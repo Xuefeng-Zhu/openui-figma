@@ -123,3 +123,88 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
   await select(layer(canvas(), "link"), layer(canvas(), "follow"));
   expect(figma.openedUrls).toHaveLength(1);
 });
+
+test("renders at the selection bounds and renders on a new page without affecting the original page", async () => {
+  const { figma, send, select, events } = await plugin();
+  const firstPage = figma.currentPage;
+  const anchor = figma.createFrame();
+  anchor.x = 200;
+  anchor.y = -90;
+  const nested = figma.createRectangle();
+  nested.x = 13;
+  nested.y = 24;
+  anchor.appendChild(nested);
+
+  const source = 'root = TextContent("Inserted")';
+  await send({ type: "render", placement: "selection", source, theme: "light" });
+  expect(firstPage.children).toEqual([anchor]);
+  expect(events.at(-1)).toMatchObject({ type: "status", error: true, text: expect.stringContaining("Select a layer") });
+
+  await select(nested);
+  await send({ type: "render", placement: "selection", source, theme: "light" });
+  const [, positioned] = firstPage.children;
+  expect(positioned).toMatchObject({ x: 213, y: -66, type: "FRAME" });
+  expect(figma.viewport.lastZoom).toEqual([positioned]);
+
+  await send({ type: "render", placement: "new-page", source: "invalid", theme: "light" });
+  expect(figma.root.children).toEqual([firstPage]);
+  await send({ type: "render", placement: "new-page", source, theme: "dark" });
+  const secondPage = figma.currentPage;
+  expect(secondPage).not.toBe(firstPage);
+  expect(secondPage.name).toBe("OpenUI");
+  expect(secondPage.children).toHaveLength(1);
+  expect(serialize(secondPage.children)).toContain("Inserted");
+  expect(firstPage.children).toEqual([anchor, positioned]);
+
+  await send({ type: "canvas-command", command: "clear" });
+  expect(secondPage.children).toEqual([]);
+  expect(firstPage.children).toEqual([anchor, positioned]);
+});
+
+test("detach removes plugin data and actions recursively while retaining native layers", async () => {
+  const { figma, send, select, canvas, state, events } = await plugin();
+  const source = [
+    "root = Stack([photo, follow])",
+    'photo = Image("Photo", "https://example.com/photo.png")',
+    'follow = Button("Explain", Action([@ToAssistant("Continue")]))',
+  ].join("\n");
+  await send({ type: "render", source, theme: "light" });
+  const native = canvas();
+  const follow = layer(native, "follow");
+  function subtree(frame: MockFrame): typeof frame.children {
+    return [frame, ...frame.children.flatMap((node) => node.type === "FRAME" ? subtree(node) : [node])];
+  }
+  const layers = subtree(native);
+  expect(layers.some((node) => !!node.getPluginData("statementId"))).toBe(true);
+  expect(layers.some((node) => !!node.getPluginData("imageSource"))).toBe(true);
+  await send({ type: "canvas-command", command: "detach" });
+  expect(state().session).toBeNull();
+  expect(figma.currentPage.children).toEqual([native]);
+  expect(subtree(native)).toEqual(layers);
+  for (const node of layers) expect(node.getPluginDataKeys()).toEqual([]);
+  await select(follow);
+  expect(events.some(({ type }) => type === "to-assistant")).toBe(false);
+
+  await send({ type: "render", source, theme: "light" });
+  expect(figma.currentPage.children).toHaveLength(2);
+  await send({ type: "canvas-command", command: "clear" });
+  expect(figma.currentPage.children).toEqual([native]);
+  expect(subtree(native)).toEqual(layers);
+});
+
+test("recognizes a Phase 1 canvas by its root statement without treating unrelated frames as generated", async () => {
+  const { figma, send, select } = await plugin();
+  const unrelated = figma.createFrame();
+  unrelated.name = "OpenUI";
+  const legacy = figma.createFrame();
+  legacy.name = "OpenUI";
+  const root = figma.createFrame();
+  root.setPluginData("statementId", "root");
+  legacy.appendChild(root);
+  await select(root);
+  await send({ type: "canvas-command", command: "detach" });
+  expect(root.getPluginDataKeys()).toEqual([]);
+  expect(figma.currentPage.children).toEqual([unrelated, legacy]);
+  await send({ type: "canvas-command", command: "clear" });
+  expect(figma.currentPage.children).toEqual([unrelated, legacy]);
+});

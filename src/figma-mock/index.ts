@@ -47,6 +47,15 @@ class MockSceneNode extends MockNode {
   opacity = 1;
   visible = true;
 
+  get absoluteBoundingBox(): Rect {
+    let { x, y } = this;
+    for (let parent = this.parent; parent instanceof MockFrame; parent = parent.parent) {
+      x += parent.x;
+      y += parent.y;
+    }
+    return { x, y, width: this.width, height: this.height };
+  }
+
   resize(width: number, height: number): void {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height < 0 ||
         (height === 0 && !(this instanceof MockLine))) {

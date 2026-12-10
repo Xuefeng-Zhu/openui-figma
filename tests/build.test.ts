@@ -61,6 +61,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     if (!ui.onmessage) throw new Error("The plugin didn't register a message handler");
 
     const fields: Record<string, { addEventListener?: unknown; value?: string; disabled?: boolean; textContent?: string; dataset?: Record<string, string> }> = {
+      "new-page": { addEventListener() {} }, "at-selection": { addEventListener() {} },
+      clear: { addEventListener() {} }, detach: { addEventListener() {} },
       fields: {}, "state-values": {}, "base-url": {}, model: {}, "api-key": {}, "settings-status": {},
       settings: { addEventListener() {} },
       chat: { addEventListener: (_event: string, handler: typeof submit) => { startChat = handler; } },

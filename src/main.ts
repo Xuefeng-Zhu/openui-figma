@@ -1,7 +1,8 @@
 import { BuiltinActionType, type ActionEvent } from "@openuidev/lang-core";
+import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canvas-commands";
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
-import { defaultSettings, isPanelMessage, isSettings, type PluginMessage } from "./protocol";
+import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
 import type { Theme } from "./renderer/view";
 
@@ -89,65 +90,126 @@ function scheduleUpdate(page: NativePage, surface: Surface, program: Interactive
   });
 }
 
-async function renderSource(page: NativePage, source: string, theme: Theme, id?: number, zoom = true, clearInvalid = false) {
-  const surface = surfaceFor(page);
+interface RenderRequest {
+  placement?: RenderPlacement;
+  id?: number;
+  showedPreview?: boolean;
+}
+
+async function renderSource(page: NativePage, source: string, theme: Theme, request: RenderRequest = {}) {
+  const { placement, id, showedPreview } = request;
+  const origin = placement === "selection" ? selectionOrigin(figma.currentPage.selection) : undefined;
+  if (placement === "selection" && !origin) {
+    report("Select a layer before rendering at the selection.", true);
+    return;
+  }
+
+  let surface: Surface | undefined;
   const program = new InteractiveProgram(++nextSession, source, (event) => handleAction(source, event));
-  program.mount(() => scheduleUpdate(page, surface, program));
+  program.mount(() => { if (surface) scheduleUpdate(page, surface, program); });
   const view = program.render();
   const detail = view.errors[0]?.message;
   if (!view.root) {
     program.dispose();
-    if (clearInvalid) {
-      await surface.renderer.render(null);
-      surface.program?.dispose();
-      surface.program = undefined;
-      surface.view = undefined;
+    if (showedPreview) {
+      const existing = pages.get(page.id);
+      if (existing?.program) await redraw(page, existing, existing.program);
+      else await existing?.renderer.render(null);
     }
     if (page.id === figma.currentPage.id) publishState();
     report(detail || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
     return;
   }
+
+  const newPage = placement === "new-page";
+  if (newPage) {
+    page = api.createPage();
+    page.name = "OpenUI";
+  }
+  surface = surfaceFor(page);
   let canvas;
   try {
     canvas = await surface.renderer.render(view.root, { theme, actions: view.actions });
+    if (canvas) {
+      canvas.setPluginData(canvasKey, "1");
+      if (origin) {
+        canvas.x = origin.x;
+        canvas.y = origin.y;
+      }
+    }
+    if (newPage) await api.setCurrentPageAsync(page);
   } catch (error) {
     program.dispose();
+    if (newPage) {
+      pages.delete(page.id);
+      page.remove();
+    }
     throw error;
   }
+
   surface.program?.dispose();
   surface.program = program;
   surface.theme = theme;
   surface.view = view;
   if (figma.currentPage.id === page.id) {
-    if (zoom && canvas) api.viewport.scrollAndZoomIntoView([canvas]);
+    if (canvas) api.viewport.scrollAndZoomIntoView([canvas]);
     publishState();
   }
   scheduleUpdate(page, surface, program);
   const count = view.errors.length;
-  report(detail ? `Rendered with ${count} issue${count === 1 ? "" : "s"}. ${detail}` : "Rendered on the current page.", !!detail, id);
+  const success = newPage ? "Rendered on a new OpenUI page." :
+    origin ? "Rendered at the selection." : "Rendered on the current page.";
+  report(detail ? `Rendered with ${count} issue${count === 1 ? "" : "s"}. ${detail}` : success, !!detail, id);
+}
+
+function canvasCommand(command: "clear" | "detach") {
+  const page = figma.currentPage;
+  const surface = pages.get(page.id);
+  const currentId = surface?.renderer.canvas?.id;
+  const canvas = findCanvas(page, currentId);
+  if (!canvas) {
+    report("No OpenUI canvas found on this page.", true);
+    return;
+  }
+  const isCurrent = canvas.id === currentId;
+  if (command === "clear") canvas.remove();
+  else stripPluginData(canvas);
+  if (isCurrent) {
+    surface?.program?.dispose();
+    pages.delete(page.id);
+    lastAction = undefined;
+  }
+  publishState();
+  report(command === "clear" ? "OpenUI canvas cleared." : "OpenUI canvas detached.");
+}
+
+function actionTarget(page: PageNode): string | undefined {
+  const renderer = pages.get(page.id)?.renderer;
+  if (!renderer || page.selection.length !== 1 || stream?.page.id === page.id) return;
+  for (let node: BaseNode | null = page.selection[0]; node && node !== page; node = node.parent) {
+    if (renderer.actionFor(node.id)) return node.id;
+  }
 }
 
 figma.on("currentpagechange", () => {
-  selectionPage = figma.currentPage.id;
-  lastAction = undefined;
+  const page = figma.currentPage;
+  selectionPage = page.id;
+  lastAction = actionTarget(page);
   publishState();
 });
 
 figma.on("selectionchange", () => {
   const page = figma.currentPage;
+  const id = actionTarget(page);
   if (selectionPage !== page.id) {
     selectionPage = page.id;
-    lastAction = undefined;
+    lastAction = id;
     publishState();
     return;
   }
-  const surface = pages.get(page.id);
-  const selection = page.selection;
-  let target: BaseNode | null = selection.length === 1 && surface && stream?.page.id !== page.id ? selection[0] : null;
-  while (target && target.id !== page.id && !surface?.renderer.actionFor(target.id)) target = target.parent;
-  const id = target && surface?.renderer.actionFor(target.id) ? target.id : undefined;
   if (lastAction === id) return;
   lastAction = id;
+  const surface = pages.get(page.id);
   const program = surface?.program;
   if (!id || !surface || !program) return;
   void enqueue(async () => {
@@ -172,7 +234,12 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "render":
-        await renderSource(figma.currentPage, message.source, message.theme);
+        if (stream) report("Finish the current stream before rendering another program.", true);
+        else await renderSource(figma.currentPage, message.source, message.theme, { placement: message.placement });
+        break;
+      case "canvas-command":
+        if (stream) report("Finish the current stream before changing the canvas.", true);
+        else canvasCommand(message.command);
         break;
       case "edit-field": {
         const page = figma.currentPage;
@@ -191,6 +258,7 @@ figma.ui.onmessage = (message: unknown) => {
         if (!stream || stream.id !== message.id) break;
         const { page, theme } = stream;
         const canvas = await surfaceFor(page).renderer.render(message.root, { theme, streaming: true });
+        if (canvas) canvas.setPluginData(canvasKey, "1");
         if (canvas && !stream.showedPreview && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
         stream.showedPreview = true;
         break;
@@ -200,7 +268,7 @@ figma.ui.onmessage = (message: unknown) => {
         const { page, theme, showedPreview } = stream;
         stream = undefined;
         if (message.source.trim()) {
-          await renderSource(page, message.source, theme, message.id, !showedPreview, showedPreview);
+          await renderSource(page, message.source, theme, { id: message.id, showedPreview });
         } else {
           publishState();
           if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);

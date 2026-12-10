@@ -17,6 +17,11 @@ export class FigmaRenderer {
 
   constructor(private readonly api: FigmaAPI, private readonly page: NativePage = api.currentPage) {}
 
+  get canvas(): NativeFrame | null {
+    const node = this.layers.values().next().value?.node;
+    return node?.type === "FRAME" && !node.removed ? node : null;
+  }
+
   actionFor(nodeId: string): Activation | undefined {
     return this.activations.get(nodeId);
   }
@@ -32,8 +37,7 @@ export class FigmaRenderer {
       ] : [];
       this.activations.clear();
       this.layers = reconcile(this.api, this.page, this.layers, views, streaming, this.activations);
-      const node = this.layers.values().next().value?.node;
-      return node?.type === "FRAME" ? node : null;
+      return this.canvas;
     });
     this.pending = update.then(() => undefined, () => undefined);
     return update;

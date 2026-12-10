@@ -1,4 +1,4 @@
-import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage } from "../protocol";
+import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
 import { recordings } from "./recordings";
 import { replayTokens } from "./replay";
@@ -23,6 +23,10 @@ const generate = field<HTMLButtonElement>("generate");
 const submit = field<HTMLButtonElement>("submit");
 const cancel = field<HTMLButtonElement>("cancel");
 const gallery = field("examples");
+const newPage = field<HTMLButtonElement>("new-page");
+const atSelection = field<HTMLButtonElement>("at-selection");
+const clear = field<HTMLButtonElement>("clear");
+const detach = field<HTMLButtonElement>("detach");
 const showState = statePanel(field("fields"), field("state-values"), send);
 const exampleButtons = recordings.map((recording) => {
   const button = document.createElement("button");
@@ -59,7 +63,9 @@ function status(text: string, error = false) {
 function updateControls() {
   generate.disabled = submit.disabled = !!active || rendering;
   cancel.disabled = !active || active.signal.aborted;
-  for (const button of exampleButtons) button.disabled = generate.disabled;
+  for (const button of [...exampleButtons, newPage, atSelection, clear, detach]) {
+    button.disabled = generate.disabled;
+  }
 }
 
 function readSettings(): EndpointSettings {
@@ -138,15 +144,30 @@ cancel.addEventListener("click", () => {
   updateControls();
 });
 
-field("render").addEventListener("submit", (event) => {
-  event.preventDefault();
+function render(placement: RenderPlacement) {
   if (active || rendering) return;
   rendering = true;
   history = [];
   updateControls();
   status("Rendering…");
-  send({ type: "render", source: source.value, theme: theme.value === "dark" ? "dark" : "light" });
+  send({ type: "render", source: source.value, theme: theme.value === "dark" ? "dark" : "light", placement });
+}
+
+function canvasCommand(command: "clear" | "detach") {
+  if (active || rendering) return;
+  rendering = true;
+  updateControls();
+  send({ type: "canvas-command", command });
+}
+
+field("render").addEventListener("submit", (event) => {
+  event.preventDefault();
+  render("current");
 });
+newPage.addEventListener("click", () => render("new-page"));
+atSelection.addEventListener("click", () => render("selection"));
+clear.addEventListener("click", () => canvasCommand("clear"));
+detach.addEventListener("click", () => canvasCommand("detach"));
 
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;

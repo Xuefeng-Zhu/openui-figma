@@ -33,11 +33,14 @@ export interface AssistantAction {
   formState?: Record<string, unknown>;
 }
 
+export type RenderPlacement = "current" | "new-page" | "selection";
+
 export type PanelMessage =
   | { type: "get-settings" }
   | { type: "edit-field"; session: number; field: string; value: FieldValue }
   | { type: "save-settings"; settings: EndpointSettings }
-  | { type: "render"; source: string; theme: Theme }
+  | { type: "render"; source: string; theme: Theme; placement?: RenderPlacement }
+  | { type: "canvas-command"; command: "clear" | "detach" }
   | { type: "stream-start"; id: number; theme: Theme }
   | { type: "stream-preview"; id: number; root: ElementNode }
   | { type: "stream-end"; id: number; source: string; outcome: "complete" | "cancelled" | "failed" };
@@ -67,7 +70,11 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
         "field" in value && typeof value.field === "string" &&
         "value" in value && (typeof value.value === "string" || typeof value.value === "boolean");
     case "save-settings": return "settings" in value && isSettings(value.settings);
-    case "render": return hasSource && hasTheme;
+    case "render":
+      return hasSource && hasTheme && (!("placement" in value) ||
+        value.placement === "current" || value.placement === "new-page" || value.placement === "selection");
+    case "canvas-command":
+      return "command" in value && (value.command === "clear" || value.command === "detach");
     case "stream-start": return hasId && hasTheme;
     case "stream-preview":
       return hasId && "root" in value && typeof value.root === "object" && value.root !== null &&
