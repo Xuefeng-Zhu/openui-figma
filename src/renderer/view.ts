@@ -64,6 +64,7 @@ interface Layer {
   key: string;
   name: string;
   description?: string;
+  visible?: boolean;
 }
 
 export type Activation = () => void | Promise<void>;

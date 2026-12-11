@@ -62,7 +62,6 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   }
   node.layoutMode = layout;
   node.clipsContent = style.clip ?? false;
-  node.visible = style.visible ?? true;
   node.fills = style.fill ? [solid(style.fill)] : [];
   node.strokes = style.stroke ? [solid(style.stroke)] : [];
   node.cornerRadius = style.radius ?? 0;
@@ -92,6 +91,7 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
   const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
   if (mounted.signature === signature) return;
   node.name = view.name;
+  node.visible = view.visible ?? (view.kind === "frame" ? view.style.visible : undefined) ?? true;
   node.setPluginData(descriptionKey, view.description ?? "");
   if (node.type === "FRAME" && view.kind === "frame") {
     node.setPluginData(statementKey, view.statementId ?? "");

@@ -816,7 +816,7 @@ exports[`Tabs 1`] = `
         TEXT "Text · Summary" openuiDescription="Summary" fill=#19263b Inter/Regular 14px "Summary"
     FRAME "TabItem · root.2 · Details" openuiDescription="Details" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=9,9 gap=10
       TEXT "trigger · Details" openuiDescription="Details" fill=#536782 Inter/Bold 14px "Details"
-      FRAME "TextContent · root.3" openuiDescription="Details" statementId="root" VERTICAL hugxhug gap=5
+      FRAME "TextContent · root.3" openuiDescription="Details" statementId="root" hidden VERTICAL hugxhug gap=5
         TEXT "Text · Details" openuiDescription="Details" fill=#19263b Inter/Regular 14px "Details""
 `;
 

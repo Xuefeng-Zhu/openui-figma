@@ -105,8 +105,14 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
     'follow = Button("Explain", Action([@ToAssistant("Explain the changes", {item: "report"})]))',
     'link = Button("Open docs", Action([@OpenUrl("https://example.com/docs")]))',
   ].join("\n");
-  await send({ type: "render", source, theme: "dark" });
+  await send({ type: "stream-start", id: 1, theme: "dark" });
+  await send({ type: "stream-preview", id: 1, root: createProgramStream().push(source).root });
   const [intro, details] = [layer(canvas(), "intro"), layer(canvas(), "details")];
+  expect(intro.visible).toBe(true);
+  expect(details.visible).toBe(false);
+  await send({ type: "stream-end", id: 1, source, outcome: "complete" });
+  expect(layer(canvas(), "intro")).toBe(intro);
+  expect(layer(canvas(), "details")).toBe(details);
   expect(intro.visible).toBe(true);
   expect(details.visible).toBe(false);
   await select(layer(canvas(), "second"));

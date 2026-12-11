@@ -15,7 +15,6 @@ interface ItemState {
   width?: number;
   rows?: number;
   legend?: boolean;
-  interactiveTabs?: boolean;
 }
 
 function childState(value: unknown, key: unknown, fallback: boolean): boolean {
@@ -414,13 +413,10 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   IconButton: button,
   Tabs: ({ render, slot, props, palette: p }) => render(slot("items", (item, index) => ({
     index,
-    interactiveTabs: typeof props.activeTab === "string",
     selected: typeof props.activeTab === "string" ? item.props.value === props.activeTab : index === 0,
   })), { ...panel(p), gap: 8 }),
   TabItem: ({ render, slot, caption, state, palette: p }) => {
-    const content = slot("content").map((child): View =>
-      child.kind === "frame" && state.interactiveTabs && !state.selected
-        ? { ...child, style: { ...child.style, visible: false } } : child);
+    const content = slot("content").map((child) => state.selected === false ? { ...child, visible: false } : child);
     return render([
       ...caption("trigger", { bold: true }, state.selected ? p.accent : p.secondary), ...content,
     ], { ...panel(p, p.raised), padding: 9 });
