@@ -43,8 +43,9 @@ Acquisition dashboard** to stream a sample without an API key.
   Selecting a follow-up suggestion sends its text with the current form values.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
 - Parser diagnostics (code, statement id, hint) in the panel; system prompt generated from the active library.
-- Extension API: register custom components (schema + prompt signature + Figma builder), custom actions,
-  tool providers (function map or MCP client) and theme tokens. See [NOTES.md](NOTES.md).
+- Extension API: register components, actions, library functions, tool providers, and theme tokens on
+  `pluginLibrary` before building. Library functions take a parameter schema, a prompt signature, and
+  a synchronous implementation that runs in both the panel and plugin sandbox. See [NOTES.md](NOTES.md).
 - Canvas commands: render to a new page, render at selection, clear, detach (plain design layers).
 - CI: typecheck, 195 tests and build on GitHub Actions against the pinned upstream fixtures.
 - [GAP_REVIEW.md](GAP_REVIEW.md) maps each requirement to the official renderers and to its tests.

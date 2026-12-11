@@ -1,7 +1,7 @@
 import { ACTION_STEPS, type ActionEvent, type LibraryJSONSchema, type LibrarySpec, type ToolSpec } from "@openuidev/lang-core";
 import type { ToolProviderInput } from "@openuidev/lang-core/runtime";
 import { defaultLibrarySpec } from "./default-library";
-import { libraryFromDescription, type LibraryDescription } from "./library";
+import { libraryFromDescription, type FunctionImplementation, type FunctionImplementations, type LibraryDescription } from "./library";
 import type { ComponentBuilder } from "./renderer/components";
 import { resolvePalette, type Theme, type ThemeTokens } from "./renderer/view";
 import { withLocalTools } from "./tool-provider";
@@ -22,6 +22,12 @@ export interface FigmaAction {
   handle: (event: ActionEvent) => void | Promise<void>;
 }
 
+export type FigmaFunction = NonNullable<LibraryJSONSchema["functions"]>[string] & {
+  signature: string;
+  description: string;
+  fn: FunctionImplementation;
+};
+
 const reserved = new Set([
   "Query", "Mutation", "Action", "true", "false", "null",
   "Count", "First", "Last", "Sum", "Avg", "Min", "Max", "Filter", "Sort", "Round", "Abs", "Floor", "Ceil", "Each",
@@ -31,6 +37,7 @@ const reserved = new Set([
 export class FigmaLibrary {
   private readonly components = new Map<string, FigmaComponent>();
   private readonly actions = new Map<string, FigmaAction>();
+  private readonly functions = new Map<string, FigmaFunction>();
   private readonly themes = new Map<Theme, ThemeTokens>();
   private provider = withLocalTools();
   private descriptors: ToolSpec[] = [];
@@ -39,7 +46,7 @@ export class FigmaLibrary {
   private checkRegistration(name: string, signature: string) {
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(name) || reserved.has(name) ||
         Object.prototype.hasOwnProperty.call(defaultLibrarySpec.components, name) ||
-        this.components.has(name) || this.actions.has(name)) {
+        this.components.has(name) || this.actions.has(name) || this.functions.has(name)) {
       throw new Error(`Cannot register the OpenUI name "${name}".`);
     }
     if (!signature.startsWith(`${name}(`)) throw new Error(`Provide a matching signature for "${name}".`);
@@ -59,6 +66,18 @@ export class FigmaLibrary {
     this.actions.set(name, action);
     this.runtimeLibrary = undefined;
     return this;
+  }
+
+  registerFunction(name: string, definition: FigmaFunction): this {
+    this.checkRegistration(name, definition.signature);
+    if (definition.params.type !== "object") throw new Error(`Provide an object parameter schema for "${name}".`);
+    this.functions.set(name, definition);
+    this.runtimeLibrary = undefined;
+    return this;
+  }
+
+  getFunctionImplementations(): FunctionImplementations {
+    return new Map(Array.from(this.functions, ([name, { fn }]) => [name, fn]));
   }
 
   setThemeTokens(theme: Theme, tokens: ThemeTokens): this {
@@ -95,7 +114,7 @@ export class FigmaLibrary {
 
   toSpec(): FigmaLibrarySpec {
     const spec = defaultLibrarySpec;
-    if (!this.components.size && !this.actions.size) return spec;
+    if (!this.components.size && !this.actions.size && !this.functions.size) return spec;
     const components = { ...spec.components };
     const schema = {
       ...spec.schema,
@@ -113,12 +132,21 @@ export class FigmaLibrary {
       actions[name] = { signature, description };
       actionSchemas[name] = { description, params };
     }
+    const functions = { ...spec.functions };
+    const functionSchemas = { ...spec.schema.functions };
+    for (const [name, { signature, description, params, returns }] of this.functions) {
+      functions[name] = { signature, description };
+      functionSchemas[name] = { description, params, returns };
+    }
     const componentGroups = [...(spec.componentGroups ?? [])];
     if (this.components.size) componentGroups.push({ name: "Custom components", components: [...this.components.keys()] });
-    return { ...spec, components, componentGroups, actions, schema: { ...schema, actions: actionSchemas } };
+    return {
+      ...spec, components, componentGroups, actions, functions,
+      schema: { ...schema, actions: actionSchemas, functions: functionSchemas },
+    };
   }
 
   toRuntimeLibrary() {
-    return this.runtimeLibrary ??= libraryFromDescription(this.toSpec());
+    return this.runtimeLibrary ??= libraryFromDescription(this.toSpec(), true, this.getFunctionImplementations());
   }
 }

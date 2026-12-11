@@ -5,6 +5,7 @@ import { FigmaMock, type MockFrame } from "../src/figma-mock";
 import { promptForLibrary } from "../src/prompt";
 import type { PanelMessage, PluginMessage } from "../src/protocol";
 import { recordings } from "../src/ui/recordings";
+import { streamProgram } from "../src/ui/stream";
 import { serialize } from "./serialize";
 
 type CanvasState = Extract<PluginMessage, { type: "canvas-state" }>;
@@ -298,6 +299,54 @@ submit = Button("Record", Action([@RecordResult(42)]))`;
     type: "RecordResult", params: { score: 42 }, formName: "scoreForm",
     formState: { scoreForm: { note: { componentType: "input", value: "updated" } } },
   }));
+});
+
+test("registered functions run in the streaming preview and committed program with runtime diagnostics", async () => {
+  const { send, events, canvas } = await plugin((library) => library.registerFunction("Upper", {
+    signature: "Upper(value: string) → string",
+    description: "Convert text to uppercase.",
+    params: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    returns: { type: "string" },
+    fn: ({ value }) => {
+      if (value === "explode") throw new Error("Upper is unavailable");
+      return String(value).toUpperCase();
+    },
+  }));
+  const { pluginLibrary } = await import("../src/plugin-config");
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  expect(promptForLibrary(spec)).toContain("@Upper(value: string) → string");
+  const source = `$value = 42
+root = Stack([good, wrong, broken])
+good = TextContent(@Upper("preview and live"))
+wrong = TextContent("Typed " + @Upper($value))
+broken = TextContent("Thrown " + @Upper("explode"))
+`;
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => { release = resolve; });
+  async function* tokens() {
+    yield source;
+    await paused;
+  }
+  const messages: PanelMessage[] = [];
+  const replay = streamProgram(15, "light", tokens(), new AbortController(), (message) => messages.push(message),
+    { spec, functions: pluginLibrary.getFunctionImplementations() });
+  const expected = [
+    expect.objectContaining({ code: "runtime-error", statementId: "wrong", message: expect.stringMatching(/expects string.*number/) }),
+    expect.objectContaining({ code: "runtime-error", statementId: "broken", message: expect.stringContaining("@Upper threw: Upper is unavailable") }),
+  ];
+  try {
+    await vi.waitFor(() => expect(messages.some(({ type }) => type === "stream-preview")).toBe(true));
+    for (const message of messages.splice(0)) await send(message);
+    expect(serialize([layer(canvas(), "good")])).toContain("PREVIEW AND LIVE");
+    expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: expected });
+  } finally {
+    release();
+    await replay;
+  }
+  for (const message of messages) await send(message);
+  expect(serialize([layer(canvas(), "good")])).toContain("PREVIEW AND LIVE");
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: expected });
 });
 
 test("the panel receives diagnostic codes, statement IDs and hints during previews and after finalization", async () => {

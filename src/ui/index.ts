@@ -1,5 +1,6 @@
 import type { ToolSpec } from "@openuidev/lang-core";
 import type { FigmaLibrarySpec } from "../figma-library";
+import { pluginLibrary } from "../plugin-config";
 import { promptForLibrary } from "../prompt";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
@@ -54,7 +55,7 @@ const exampleButtons = recordings.map((recording) => {
 });
 let canvasSession: number | null = null;
 let canvasSource: string | undefined;
-let librarySpec: FigmaLibrarySpec | undefined;
+let librarySpec: FigmaLibrarySpec = pluginLibrary.toSpec();
 let toolSpecs: ToolSpec[] = [];
 let active: AbortController | undefined;
 let sequence = 0;
@@ -112,7 +113,7 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   status(label);
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
-    tokens(controller.signal), controller, send, { spec: librarySpec, patchSession });
+    tokens(controller.signal), controller, send, { spec: librarySpec, functions: pluginLibrary.getFunctionImplementations(), patchSession });
   if (result.source && patchSession === undefined) source.value = result.source;
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
