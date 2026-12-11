@@ -206,7 +206,15 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
     report("Render a program on this page before applying a patch.", true, id);
     return;
   }
-  if (!program.applyPatch(source)) {
+  const result = program.applyPatch(source);
+  if (result.status === "rejected") {
+    surface.rejectedDiagnostics = result.errors;
+    if (id !== undefined) await redraw(page, surface, program);
+    else if (figma.currentPage.id === page.id) publishState();
+    report(result.errors[0]?.message ?? "The patch leaves no component to render.", true, id);
+    return;
+  }
+  if (result.status === "unchanged") {
     if (id !== undefined) await redraw(page, surface, program);
     report("The patch contains no changes to apply.", false, id);
     return;

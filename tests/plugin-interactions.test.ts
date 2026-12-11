@@ -625,6 +625,46 @@ next = Button("Continue", @ToAssistant("Continue"))
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source: merged }) }));
 });
 
+test("an invalid replacement leaves the live program and layers usable, and a query-driven root can wait for data", async () => {
+  let finish!: (value: string) => void;
+  const load = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+  const { send, events, canvas, state, select } = await plugin((library) => library.setToolProvider({ load }));
+  const source = 'root = Stack([button])\nbutton = Button("Continue")';
+  await send({ type: "render", theme: "light", source });
+  const { session } = state();
+  const original = canvas();
+  const button = layer(original, "button");
+  const tree = serialize([original]);
+  const errors = () => events.filter((message) => message.type === "diagnostics").at(-1);
+
+  await send({ type: "apply-patch", session: session!, source: "root = BadWidget()" });
+  expect(errors()).toMatchObject({ errors: expect.arrayContaining([
+    expect.objectContaining({ code: "unknown-component", component: "BadWidget", statementId: "root" }),
+  ]) });
+  expect(state()).toMatchObject({ session, source });
+  expect(canvas()).toBe(original);
+  expect(layer(original, "button")).toBe(button);
+  expect(serialize([original])).toBe(tree);
+  await select(button);
+  expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source }) }));
+
+  const query = 'data = Query("load", {}, null)';
+  await send({ type: "apply-patch", session: session!, source: `root = data == null ? null : BadWidget()\n${query}` });
+  expect(load).not.toHaveBeenCalled();
+  expect(state().source).toBe(source);
+
+  const valid = `root = data == null ? null : TextContent(data)\n${query}`;
+  await send({ type: "apply-patch", session: session!, source: valid });
+  expect(state()).toMatchObject({ session, source: valid, tools: [{ id: "data", kind: "Query", status: "loading" }] });
+  expect(canvas()).toBe(original);
+  expect(serialize([original])).toContain("Query data · Loading");
+  expect(errors()).toEqual({ type: "diagnostics", errors: [] });
+  expect(load).toHaveBeenCalledOnce();
+  finish("Patched result");
+  await vi.waitFor(() => expect(serialize([original])).toContain("Patched result"));
+  expect(errors()).toEqual({ type: "diagnostics", errors: [] });
+});
+
 test("the plugin applies per-mode canvas, component and chart tokens", async () => {
   const { send, canvas, state } = await plugin((library) => library.setThemeTokens("dark", {
     canvas: "#102030", surface: "#202040", raised: "#304050", chart: ["#ff55aa"],

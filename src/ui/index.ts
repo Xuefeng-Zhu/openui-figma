@@ -114,7 +114,9 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
     tokens(controller.signal), controller, send, { spec: librarySpec, functions: pluginLibrary.getFunctionImplementations(), patchSession });
-  if (result.source && patchSession === undefined) source.value = result.source;
+  if (result.source && (patchSession === undefined || (!result.error && !controller.signal.aborted))) {
+    source.value = result.source;
+  }
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
     status(result.error ?? "Stream cancelled.", !!result.error);

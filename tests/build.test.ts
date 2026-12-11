@@ -213,6 +213,26 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(stack.children).toEqual([fixed, later]);
     expect(serialize([canvas])).toContain("Refined");
 
+    const invalid = "root = BadWidget()";
+    request.mockResolvedValueOnce(new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: invalid } }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    ));
+    const invalidRequestOffset = requests.length;
+    const invalidReplyOffset = posted.length;
+    fields.prompt.value = "Replace the layout";
+    startEdit({ preventDefault() {} });
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 4, source: invalid }));
+    for (const message of requests.slice(invalidRequestOffset)) await ui.onmessage(message);
+    for (const pluginMessage of posted.slice(invalidReplyOffset)) receive({ source: parent, data: { pluginMessage } });
+    expect(fields.program.value).toBe(invalid);
+    expect(fields.status.dataset?.error).toBe("true");
+    expect(stack.children).toEqual([fixed, later]);
+    expect(serialize([canvas])).toContain("Refined");
+    expect(diagnostics.children).toContainEqual(expect.objectContaining({
+      children: expect.arrayContaining([expect.objectContaining({ textContent: "unknown-component · root" })]),
+    }));
+
     await ui.onmessage({ type: "render", source: 'root = Stack([typo])\ntypo = BadWidget()', theme: "light" });
     const pluginMessage = posted.filter((message) => message.type === "diagnostics").at(-1);
     receive({ source: parent, data: { pluginMessage } });

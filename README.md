@@ -42,6 +42,7 @@ Acquisition dashboard** to stream a sample without an API key.
   from the panel; all nine form validation rules with inline errors; Query/Mutation loading, error and retry.
   Selecting a follow-up suggestion sends its text with the current form values.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
+  An unusable replacement leaves the previous canvas active and keeps the draft and diagnostics in the panel.
 - The panel shows parser, runtime, and component builder diagnostics. A builder failure keeps its
   last successful layers while siblings update. The system prompt uses the active library.
 - Extension API: register components, actions, library functions, tool providers, and theme tokens on
