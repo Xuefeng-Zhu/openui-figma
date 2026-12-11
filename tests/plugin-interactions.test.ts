@@ -301,7 +301,7 @@ submit = Button("Record", Action([@RecordResult(42)]))`;
   }));
 });
 
-test("registered functions run in the streaming preview and committed program with runtime diagnostics", async () => {
+test("registered functions run in preview and report runtime diagnostics when the stream completes", async () => {
   const { send, events, canvas } = await plugin((library) => library.registerFunction("Upper", {
     signature: "Upper(value: string) → string",
     description: "Convert text to uppercase.",
@@ -339,7 +339,7 @@ broken = TextContent("Thrown " + @Upper("explode"))
     await vi.waitFor(() => expect(messages.some(({ type }) => type === "stream-preview")).toBe(true));
     for (const message of messages.splice(0)) await send(message);
     expect(serialize([layer(canvas(), "good")])).toContain("PREVIEW AND LIVE");
-    expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: expected });
+    expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
   } finally {
     release();
     await replay;

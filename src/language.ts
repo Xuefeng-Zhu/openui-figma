@@ -10,7 +10,7 @@ type PreviewLibrary = typeof defaultLibrary;
 
 const schema = defaultLibrary.toJSONSchema();
 const parse = createParser(schema, defaultLibrary.root);
-function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors: OpenUIError[]) {
+function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?: OpenUIError[]) {
   const store = createStore();
   store.initialize(result.stateDeclarations, {});
   const queries = new Map(result.queryStatements.map((query) => [query.statementId, query]));
@@ -43,9 +43,9 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors: 
   return evaluateRoot(result, { ctx, library, store, errors });
 }
 
-function snapshot(result: ParseResult, library: PreviewLibrary) {
+function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
   const errors = enrichErrors(result.meta.errors, library.toJSONSchema(), Object.keys(library.components));
-  const root = evaluateSnapshot(result, library, errors);
+  const root = evaluateSnapshot(result, library, streaming ? undefined : errors);
   return { root, result, errors };
 }
 
@@ -60,7 +60,7 @@ export function createProgramStream(spec?: LibraryDescription, functions?: Funct
   const parser = createStreamingParser(library.toJSONSchema(), library.root);
   return {
     push(chunk: string) {
-      return snapshot(parser.push(chunk), library);
+      return snapshot(parser.push(chunk), library, true);
     },
     end() {
       return snapshot(parser.getResult(true), library);
