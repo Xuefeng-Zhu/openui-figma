@@ -50,8 +50,7 @@ Acquisition dashboard** to stream a sample without an API key.
 - [GAP_REVIEW.md](GAP_REVIEW.md) maps each requirement to the official renderers and to its tests.
 
 ### In progress
-- Verification inside Figma desktop. All checks so far run against a typed in-memory Figma API mock
-  and the bundled plugin; a real-Figma pass and visual polish are next.
+- Verification inside Figma Desktop, including layout and live provider behavior.
 - Remote images render as placeholder fills; line/area charts use straight segments for natural curves.
 - Figma Community publishing (not yet submitted), demo video.
 
@@ -67,6 +66,16 @@ card = Card([CardHeader("Figma renderer", "Native, editable layers")])
 
 For live chat, enter an OpenAI-compatible base URL (for example `https://api.openai.com/v1`), model and
 key in the panel. The endpoint must accept browser requests from Figma's iframe (null origin).
+
+## Verify in Figma Desktop
+
+- Record the Figma Desktop version and import the manifest using the quick start.
+- Replay **Acquisition dashboard**. Watch the header appear before playback finishes and the charts
+  arrive in place. Check that existing layers stay in place and remain editable in the Layers panel.
+- Replay **Workspace preferences**. Select a cadence option on canvas and check the panel value.
+  Edit the workspace name, select **Save preferences**, then check the confirmation and reset.
+- Capture the replay and form interaction for the demo video. If testing live chat, record the
+  provider and model and check that its response starts drawing during the stream.
 
 ## Develop
 
