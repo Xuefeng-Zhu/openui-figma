@@ -1,9 +1,11 @@
+import { crc32 } from "node:zlib";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FigmaLibrary } from "../src/figma-library";
 import { createProgramStream } from "../src/language";
 import { FigmaMock, type MockFrame } from "../src/figma-mock";
 import { promptForLibrary } from "../src/prompt";
 import type { PanelMessage, PluginMessage } from "../src/protocol";
+import { loadImage } from "../src/ui/images";
 import { recordings } from "../src/ui/recordings";
 import { streamProgram } from "../src/ui/stream";
 import { serialize } from "./serialize";
@@ -48,6 +50,240 @@ async function plugin(configure?: (library: FigmaLibrary) => void) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("closing a modal and timing out a bound callout write back to independent text", async () => {
+  vi.useFakeTimers();
+  try {
+    const { send, canvas, state, select } = await plugin();
+    await send({ type: "render", theme: "light", source: `
+$open = false
+$visible = false
+root = Stack([open, modal, unset, callout, indicator])
+open = Button("Show", Action([@Set($open, true), @Set($visible, true)]))
+modal = Modal("Details", $open, [TextContent("Inside")])
+unset = Modal("Unset", null, [])
+callout = Callout("success", "Saved", "Done", $visible)
+indicator = TextContent(($open ? "Open" : "Closed") + ($visible ? " and visible" : " and dismissed"))
+` });
+    const dialog = layer(canvas(), "modal");
+    const banner = layer(canvas(), "callout");
+    const indicator = layer(canvas(), "indicator");
+    expect(dialog.visible).toBe(false);
+    expect(layer(canvas(), "unset").visible).toBe(false);
+    expect(banner.visible).toBe(false);
+    await select(layer(canvas(), "open"));
+    expect(dialog.visible).toBe(true);
+    expect(banner.visible).toBe(true);
+    expect(serialize([indicator])).toContain("Open and visible");
+    const close = dialog.children.find(({ name }) => name === "Close dialog");
+    if (!close) throw new Error("Expected a modal close control");
+    await select(close);
+    expect(dialog.visible).toBe(false);
+    expect(state().state.$open).toBe(false);
+    expect(serialize([indicator])).toContain("Closed and visible");
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(banner.visible).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await send({ type: "get-settings" });
+    expect(banner.visible).toBe(false);
+    expect(state().state.$visible).toBe(false);
+    expect(serialize([indicator])).toContain("Closed and dismissed");
+
+    await select(layer(canvas(), "open"));
+    expect(vi.getTimerCount()).toBe(1);
+    await send({ type: "apply-patch", session: state().session!, source: 'callout = TextContent("Replacement")' });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(state().state.$visible).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an embedded PNG above the plugin data limit loads and a stale response cannot replace its fill", async () => {
+  const { send, events, canvas, state } = await plugin();
+  const small = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
+  const png = Buffer.from(small, "base64");
+  const payload = Buffer.from("tEXtComment\0" + "x".repeat(96_000));
+  const chunk = Buffer.alloc(payload.length + 8);
+  chunk.writeUInt32BE(payload.length - 4);
+  payload.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(payload), chunk.length - 4);
+  const large = Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]);
+  const oldSource = `data:image/png;base64,${small}`;
+  const source = `data:image/png;base64,${large.toString("base64")}`;
+  expect(source.length).toBeGreaterThan(100_000);
+  await send({ type: "render", theme: "light", source: `root = Image("Sample", "${oldSource}")` });
+  const wrapper = layer(canvas(), "root").children[0];
+  const image = wrapper?.type === "FRAME" ? wrapper.children[0] : undefined;
+  if (image?.type !== "RECTANGLE") throw new Error("Expected an image fill");
+  expect(() => image.setPluginData("oversize", source)).toThrow("100 kB");
+  const hash = () => image.fills.find((paint) => paint.type === "IMAGE")?.imageHash;
+  const placeholder = hash();
+  await send({ type: "apply-patch", session: state().session!, source: `root = Image("Sample", "${source}")` });
+  expect(events.filter((message) => message.type === "load-image").map(({ source }) => source)).toEqual([oldSource, source]);
+  expect(image.getPluginData("imageId")).toMatch(/^\d+$/);
+  expect(image.getPluginData("imageSource")).toBe("");
+  await send({ type: "image-result", source: oldSource, bytes: await loadImage(oldSource) });
+  expect(hash()).toBe(placeholder);
+  const bytes = await loadImage(source);
+  expect(bytes?.length).toBe(large.length);
+  await send({ type: "image-result", source, bytes });
+  expect(hash()).toBeDefined();
+  expect(hash()).not.toBe(placeholder);
+  expect(events.filter((message) => message.type === "status").every(({ error }) => !error)).toBe(true);
+});
+
+test("a promoted preview uses an image cached while that preview was on canvas", async () => {
+  const { send, events, canvas, figma } = await plugin();
+  const link = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
+  const source = `root = Image("Sample", "${link}")`;
+  const image = (parent: MockFrame) => {
+    const wrapper = layer(parent, "root").children[0];
+    const rectangle = wrapper?.type === "FRAME" ? wrapper.children[0] : undefined;
+    if (rectangle?.type !== "RECTANGLE") throw new Error("Expected an image");
+    return rectangle;
+  };
+  const hash = (node: ReturnType<typeof image>) => node.fills.find((paint) => paint.type === "IMAGE")?.imageHash;
+  await send({ type: "render", theme: "light", source });
+  const original = image(canvas());
+  await figma.setCurrentPageAsync(figma.createPage());
+  await send({ type: "stream-start", id: 27, theme: "light" });
+  await send({ type: "stream-preview", id: 27, root: createProgramStream().push(source).root });
+  const preview = image(canvas());
+  const placeholder = hash(preview);
+  await send({ type: "image-result", source: link, bytes: await loadImage(link) });
+  expect(hash(original)).not.toBe(placeholder);
+  expect(hash(preview)).toBe(placeholder);
+  await send({ type: "stream-end", id: 27, source, outcome: "complete" });
+  expect(image(canvas())).toBe(preview);
+  expect(hash(preview)).toBe(hash(original));
+  expect(events.filter((message) => message.type === "load-image")).toHaveLength(1);
+});
+
+test("selecting an Each-generated table cell button sets the selected row ID", async () => {
+  const { send, select, canvas, state, events } = await plugin();
+  await send({ type: "render", theme: "light", source: `
+$editId = ""
+root = Stack([table, picked])
+table = Table([names, actions])
+rows = [{id: "oak", name: "Oak"}, {id: "pine", name: "Pine"}]
+names = Col("Name", rows.name)
+actions = Col("Actions", @Each(rows, "row", Button("Edit", @Set($editId, row.id))), "action")
+picked = TextContent("Editing " + $editId)
+` });
+  const table = layer(canvas(), "table");
+  const [first, second] = table.children.slice(1);
+  if (first?.type !== "FRAME" || second?.type !== "FRAME") throw new Error("Expected table cells");
+  const editButton = (row: MockFrame) => {
+    const cell = layer(row, "actions").children[0];
+    if (cell?.type !== "FRAME") throw new Error("Expected an actions cell");
+    return cell.children[0];
+  };
+  const editPine = editButton(second);
+  expect(first.layoutMode).toBe("HORIZONTAL");
+  expect(serialize([first])).toContain("Oak");
+  expect(serialize([second])).toContain("Pine");
+  expect(serialize([second])).toContain("Edit");
+  await select(editPine);
+  expect(state().state.$editId).toBe("pine");
+  expect(serialize([layer(canvas(), "picked")])).toContain("Editing pine");
+  expect(table.children[1]).toBe(first);
+  expect(table.children[2]).toBe(second);
+  expect(editButton(second)).toBe(editPine);
+  await select(editButton(first));
+  expect(state().state.$editId).toBe("oak");
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: [] });
+});
+
+test("EditableTable selection opens typed panel editors and Save and Reset use the named field baseline", async () => {
+  const { send, select, canvas, state, events } = await plugin();
+  const columns = `[{type: "text", key: "item", header: "Item"},
+    {type: "number", key: "count", header: "Count"},
+    {type: "select", key: "status", header: "Status", options: [{value: "hold", label: "On hold"}, {value: "ok", label: "Approved"}]},
+    {type: "date-single", key: "date", header: "Date"},
+    {type: "url", key: "site", header: "Site"}]`;
+  await send({ type: "render", theme: "light", source: `
+root = Stack([inventory, send])
+inventory = EditableTable("stock", ${columns}, [{id: "oak", values: ["Oak", 2, "hold", "2026-01-02", "https://example.com"]}])
+send = Button("Send report", @ToAssistant("Report"))
+` });
+  const table = layer(canvas(), "inventory");
+  const grid = table.children[0];
+  if (grid?.type !== "FRAME") throw new Error("Expected table grid");
+  const cell = (name: string) => {
+    const column = grid.children.find((child) => child.name === name);
+    const cell = column?.type === "FRAME" ? column.children[1] : undefined;
+    if (cell?.type !== "FRAME") throw new Error(`Expected ${name} cell`);
+    return cell;
+  };
+  const edit = async (name: string, type: string, previous: string, next: string) => {
+    await select(cell(name).children[0]);
+    expect(state().fields).toHaveLength(1);
+    const [editor] = state().fields;
+    expect(editor).toMatchObject({ label: `stock · oak · ${name}`, type, value: previous });
+    if (type === "select") expect(editor.options).toContainEqual({ value: "ok", label: "Approved" });
+    await send({ type: "edit-field", session: state().session!, field: editor.id, value: next });
+  };
+  const control = (name: string) => {
+    const bar = table.children.find((child) => child.name === "Table changes");
+    const button = bar?.type === "FRAME" ? bar.children.find((child) => child.name === name) : undefined;
+    if (!button) throw new Error(`Expected ${name} control`);
+    return button;
+  };
+  const count = cell("Count");
+  expect(state().fields).toEqual([]);
+  await edit("Item", "text", "Oak", "Oak planks");
+  await edit("Count", "number", "2", "3.5");
+  await edit("Status", "select", "hold", "ok");
+  await edit("Date", "date", "2026-01-02", "2026-05-12");
+  await edit("Site", "url", "https://example.com", "https://example.com/oak");
+  expect(serialize([table])).toContain("5 changes");
+  expect(serialize([cell("Status")])).toContain("Approved");
+  expect(state().state.stock).toBeUndefined();
+  await select(control("Save Changes"));
+  const saved = { stock: { stock: { componentType: "EditableTable", value: [
+    { id: "oak", values: ["Oak planks", 3.5, "ok", "2026-05-12T00:00:00.000Z", "https://example.com/oak"] },
+  ] } } };
+  const actions = () => events.filter((message) => message.type === "to-assistant").map(({ action }) => action);
+  expect(actions().at(-1)).toMatchObject({ text: "Save Changes", formState: saved });
+  expect(state().state).toMatchObject(saved);
+
+  await edit("Count", "number", "3.5", "8");
+  expect(serialize([count])).toContain('"8"');
+  await select(control("Reset"));
+  expect(cell("Count")).toBe(count);
+  expect(serialize([count])).toContain('"3.5"');
+  expect(state().fields[0].value).toBe("3.5");
+  expect(serialize([table])).not.toContain("Table changes");
+  expect(actions()).toHaveLength(1);
+  await select(layer(canvas(), "send"));
+  expect(actions().at(-1)).toMatchObject({ text: "Report", formState: saved });
+});
+
+test("EditableTable cell identities and drafts follow row IDs and column keys through a patch", async () => {
+  const { send, select, canvas, state } = await plugin();
+  const item = '{type: "text", key: "item", header: "Item"}';
+  const count = '{type: "number", key: "count", header: "Count"}';
+  await send({ type: "render", theme: "light", source: `
+root = EditableTable("stock", [${item}, ${count}], [{id: "oak", values: ["Oak", 2]}, {id: "pine", values: ["Pine", 5]}])
+` });
+  const grid = layer(canvas(), "root").children[0];
+  if (grid?.type !== "FRAME") throw new Error("Expected table grid");
+  const column = grid.children[1];
+  if (column?.type !== "FRAME") throw new Error("Expected number column");
+  const pine = column.children[2];
+  const session = state().session!;
+  await select(pine);
+  await send({ type: "edit-field", session, field: state().fields[0].id, value: "9" });
+  await send({ type: "apply-patch", session, source: `
+root = EditableTable("stock", [${count}, ${item}], [{id: "pine", values: [5, "Pine"]}, {id: "oak", values: [2, "Oak"]}])
+` });
+  expect(grid.children[0]).toBe(column);
+  expect(column.children[1]).toBe(pine);
+  expect(state().fields[0]).toMatchObject({ label: "stock · pine · Count", value: "9" });
+  expect(serialize([pine])).toContain('"9"');
+});
 
 test("selection and panel edits change bound fields in place; Run gates Set and Reset restores defaults", async () => {
   const { events, send, canvas, state, select, figma } = await plugin();
@@ -204,7 +440,7 @@ test("detach removes plugin data and actions recursively while retaining native 
   }
   const layers = subtree(native);
   expect(layers.some((node) => !!node.getPluginData("statementId"))).toBe(true);
-  expect(layers.some((node) => !!node.getPluginData("imageSource"))).toBe(true);
+  expect(layers.some((node) => !!node.getPluginData("imageId"))).toBe(true);
   await send({ type: "canvas-command", command: "detach" });
   expect(state().session).toBeNull();
   expect(figma.currentPage.children).toEqual([native]);
@@ -350,7 +586,7 @@ broken = TextContent("Thrown " + @Upper("explode"))
 });
 
 test("a builder failure retains its native layers while siblings update and the panel reports the component", async () => {
-  const { send, events, canvas, state } = await plugin((library) => library.registerComponent("Fragile", {
+  const { send, events, canvas, state, figma } = await plugin((library) => library.registerComponent("Fragile", {
     signature: "Fragile(text: string)",
     description: "A test component with a recoverable builder failure.",
     schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -375,12 +611,20 @@ sibling = TextContent("${label}")
   const spec = events.find((message) => message.type === "library")!.spec;
   const failed = source("Throw", "During failure");
   await send({ type: "stream-start", id: 18, theme: "light" });
+  await send({ type: "stream-preview", id: 18, root: createProgramStream(spec).push(source("Preview good", "Preview")).root });
+  const staged = figma.currentPage.children.at(-1);
+  if (staged?.type !== "FRAME") throw new Error("Expected a preview frame");
+  const stagedFragile = layer(staged, "fragile");
   await send({ type: "stream-preview", id: 18, root: createProgramStream(spec).push(failed).root });
   expect(events.at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
-  expect(serialize([sibling])).toContain("During failure");
+  expect(serialize([staged])).toContain("During failure");
+  expect(serialize([sibling])).toContain("Before");
+  expect(layer(staged, "fragile")).toBe(stagedFragile);
+  expect(serialize([stagedFragile])).toContain("Preview good");
   expect(layer(canvas(), "fragile")).toBe(fragile);
   expect(fragile.children[0]).toBe(caption);
   await send({ type: "stream-end", id: 18, source: failed, outcome: "complete" });
+  expect(staged.removed).toBe(true);
   expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
   expect(layer(canvas(), "sibling")).toBe(sibling);
   expect(serialize([fragile])).toContain("Last good");
@@ -410,6 +654,78 @@ test("the panel receives diagnostic codes, statement IDs and hints during previe
   expect(layer(canvas(), "valid")).toBe(retained);
   await send({ type: "render", theme: "light", source: 'root = Stack([valid])\nvalid = TextContent("Retained")' });
   expect(latest()).toEqual([]);
+});
+
+test.each([true, false])("the panel waits for stream completion to report a missing root (root arrives: %s)", async (completeRoot) => {
+  const { send, events, canvas } = await plugin();
+  const received: Promise<void>[] = [];
+  let advance!: () => void;
+  const gate = new Promise<void>((resolve) => { advance = resolve; });
+  async function* tokens() {
+    yield 'message = TextContent("Head")\n';
+    await gate;
+    if (completeRoot) yield "root = Stack([message])";
+  }
+  const replay = streamProgram(25, "light", tokens(), new AbortController(), (message) => {
+    received.push(send(message));
+  });
+  const diagnostics = () => events.filter((message) => message.type === "diagnostics");
+  try {
+    await vi.waitFor(() => expect(diagnostics()).toHaveLength(2));
+    expect(diagnostics().every(({ errors }) => !errors.length)).toBe(true);
+  } finally {
+    advance();
+    await replay;
+    await Promise.all(received);
+  }
+  if (completeRoot) {
+    expect(serialize([canvas()])).toContain("Head");
+    expect(diagnostics().every(({ errors }) => !errors.length)).toBe(true);
+  } else {
+    expect(diagnostics().at(-1)?.errors).toContainEqual(expect.objectContaining({ code: "no-root" }));
+  }
+});
+
+test("the panel defers enum diagnostics but still reports scalar type mismatches in preview", async () => {
+  const { send, events, canvas } = await plugin();
+  const source = `root = Stack([size, scalar])
+size = TextContent("Still visible", "enormous")
+scalar = TextContent(42)
+`;
+  const parser = createProgramStream();
+  await send({ type: "stream-start", id: 28, theme: "light" });
+  const { root, errors } = parser.push(source);
+  await send({ type: "stream-preview", id: 28, root, diagnostics: errors });
+  const diagnostics = () => events.filter((message) => message.type === "diagnostics").at(-1)?.errors ?? [];
+  expect(diagnostics()).toEqual([expect.objectContaining({ code: "type-mismatch", statementId: "scalar" })]);
+  expect(serialize([canvas()])).toContain("Still visible");
+  await send({ type: "stream-end", id: 28, source, outcome: "complete" });
+  expect(diagnostics()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ code: "type-mismatch", statementId: "size" }),
+    expect.objectContaining({ code: "type-mismatch", statementId: "scalar" }),
+  ]));
+});
+
+test("only an enclosing form blocks submission and standalone field data reaches page actions", async () => {
+  const { send, events, canvas, select, state } = await plugin();
+  const fields = `required = Input("Required", null, null, {required: true})
+note = Input("Note")
+submit = Button("Send", @ToAssistant("Submit"))`;
+  const replies = () => events.filter((message) => message.type === "to-assistant");
+  await send({ type: "render", theme: "light", source: `root = Stack([required, note, submit])\n${fields}` });
+  const note = state().fields.find(({ label }) => label === "Note")!;
+  await send({ type: "edit-field", session: state().session!, field: note.id, value: "Page data" });
+  await select(layer(canvas(), "submit"));
+  expect(replies()).toHaveLength(1);
+  expect(replies()[0]?.action.formState).toMatchObject({ Note: { value: "Page data" } });
+  expect(state().fields.find(({ label }) => label === "Required")?.error).toBeUndefined();
+
+  await send({ type: "render", theme: "light", source: `
+root = Form("demo", Buttons([submit]), [FormControl("Required", required), FormControl("Note", note)])
+${fields}` });
+  await select(layer(canvas(), "submit"));
+  expect(replies()).toHaveLength(1);
+  expect(state().fields.find(({ label }) => label === "Required")?.error).toContain("required");
 });
 
 test("all nine field rules block the current form and show errors on canvas and panel", async () => {
@@ -473,16 +789,18 @@ retry = Button("Load", Action([@Run(data)]))`;
     await send({ type: "stream-start", id, theme: "light" });
     await send({ type: "stream-preview", id, root });
     expect(serialize(figma.currentPage.children)).toContain("Read 0");
+    const staged = figma.currentPage.children.at(-1);
+    if (staged?.type !== "FRAME") throw new Error("Expected a preview frame");
+    await select(layer(staged, "retry"));
     await send({ type: "stream-end", id, source: partial, outcome });
+    expect(staged.removed).toBe(true);
     expect(events).toContainEqual({ type: "stream-finished", id });
     expect(load).not.toHaveBeenCalled();
   }
 
   await stopStream(1);
   expect(state().session).toBeNull();
-  await select(layer(canvas(), "retry"));
-  expect(load).not.toHaveBeenCalled();
-  expect(serialize(figma.currentPage.children)).toContain("Read 0");
+  expect(figma.currentPage.children).toEqual([]);
 
   const committed = 'root = TextContent("Committed")';
   await send({ type: "render", theme: "dark", source: committed });
@@ -491,6 +809,99 @@ retry = Button("Load", Action([@Run(data)]))`;
   await stopStream(2);
   expect(state()).toMatchObject({ session, source: committed, theme: "dark" });
   expect(serialize(figma.currentPage.children)).toContain("Committed");
+});
+
+test.each(["cancelled", "failed", "complete"] as const)("a %s replacement preserves a manually edited child if it cannot commit", async (outcome) => {
+  const { send, canvas, state, figma } = await plugin();
+  const source = 'root = Stack([title])\ntitle = TextContent("Original")';
+  await send({ type: "render", theme: "light", source });
+  const original = canvas();
+  const title = layer(original, "title");
+  const edited = title.children[0];
+  if (edited?.type !== "TEXT") throw new Error("Expected editable native text");
+  edited.characters = "Designer edit";
+  edited.fontSize = 24;
+  edited.fills = [{ type: "SOLID", color: { r: 1, g: 0, b: 0 } }];
+  const before = serialize([original]);
+  const session = state().session;
+  await send({ type: "stream-start", id: 23, theme: "dark" });
+  const partial = 'root = Stack([card])\ncard = Card([TextContent("Replacement preview")])';
+  await send({ type: "stream-preview", id: 23, root: createProgramStream().push(partial).root });
+  const staged = figma.currentPage.children[1];
+  expect(serialize([staged])).toContain("Replacement preview");
+  expect(serialize([original])).toBe(before);
+
+  await send({ type: "stream-end", id: 23, source: "root = BadWidget()", outcome });
+  expect(staged.removed).toBe(true);
+  expect(figma.currentPage.children).toEqual([original]);
+  expect(layer(original, "title")).toBe(title);
+  expect(title.children[0]).toBe(edited);
+  expect(edited.removed).toBe(false);
+  expect(serialize([original])).toBe(before);
+  expect(state()).toMatchObject({ session, source, theme: "light" });
+});
+
+test("a host failure painting the final replacement leaves the committed canvas intact", async () => {
+  const { send, canvas, state, events, figma } = await plugin();
+  const source = 'root = Stack([title])\ntitle = TextContent("Keep me")';
+  await send({ type: "render", theme: "light", source });
+  const original = canvas();
+  const title = layer(original, "title");
+  const session = state().session;
+  await send({ type: "stream-start", id: 24, theme: "light" });
+  const partial = 'root = Stack([newTitle])\nnewTitle = TextContent("Preview title")';
+  await send({ type: "stream-preview", id: 24, root: createProgramStream().push(partial).root });
+  const createText = vi.spyOn(figma, "createText").mockImplementationOnce(() => { throw new Error("Host rejected a text layer."); });
+  await send({ type: "stream-end", id: 24, source: partial + '\nroot = Stack([newTitle, TextContent("Final")])', outcome: "complete" });
+  expect(createText).toHaveBeenCalled();
+  expect(figma.currentPage.children).toEqual([original]);
+  expect(layer(original, "title")).toBe(title);
+  expect(state()).toMatchObject({ session, source });
+  expect(events.filter((message) => message.type === "status").at(-1)).toMatchObject({ error: true, text: "Host rejected a text layer." });
+});
+
+test.each(["complete", "cancelled"] as const)("a slow paint leaves at most one pending preview before %s", async (outcome) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  try {
+    const { send, canvas, events, figma } = await plugin();
+    const loadFont = figma.loadFontAsync.bind(figma);
+    vi.spyOn(figma, "loadFontAsync").mockImplementation(async (font) => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      await loadFont(font);
+    });
+    const source = (caption: string) => `root = Stack([TextContent("${caption}")])`;
+    const preview = (caption: string) => send({ type: "stream-preview", id: 26, root: createProgramStream().push(source(caption)).root });
+    await send({ type: "stream-start", id: 26, theme: "light" });
+    const first = preview("First visible");
+    const firstVisible = first.then(() => ({ text: serialize([canvas()]), at: Date.now() }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(figma.currentPage.children).toHaveLength(0);
+
+    const burst = Array.from({ length: 40 }, (_, index) => preview(`Preview ${index}`));
+    expect(new Set(burst).size).toBe(1);
+    expect(burst[0]).not.toBe(first);
+    const latestVisible = burst[0].then(() => serialize(figma.currentPage.children));
+    const endAt = Date.now();
+    const finished = send({ type: "stream-end", id: 26, source: source("Final"), outcome }).then(() => Date.now());
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await firstVisible).toMatchObject({ text: expect.stringContaining("First visible"), at: 250 });
+    expect(events.filter(({ type }) => type === "stream-finished")).toEqual([{ type: "stream-finished", id: 26 }]);
+    if (outcome === "complete") {
+      expect(await latestVisible).toContain("Preview 39");
+      const streamed = serialize([canvas()]);
+      expect(streamed).toContain("Final");
+      await send({ type: "render", theme: "light", source: source("Final") });
+      expect(serialize([canvas()])).toBe(streamed);
+    } else {
+      expect(await latestVisible).not.toContain("Preview 39");
+      expect((await finished) - endAt).toBe(150);
+      expect(figma.currentPage.children).toHaveLength(0);
+    }
+    await send({ type: "get-settings" });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("queries and mutations publish loading and retry on both plugin surfaces", async () => {
@@ -625,6 +1036,28 @@ next = Button("Continue", @ToAssistant("Continue"))
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source: merged }) }));
 });
 
+test.each([false, true])("deleting the final entry removes the canvas and leaves the merged session patchable (streamed: %s)", async (streamed) => {
+  const { send, events, canvas, state, figma } = await plugin();
+  await send({ type: "render", theme: "light", source: 'root = TextContent("Delete me")' });
+  const original = canvas();
+  const unrelated = figma.createRectangle();
+  const session = state().session!;
+  if (streamed) {
+    await send({ type: "stream-start", id: 40, theme: "light", patchSession: session });
+    await send({ type: "stream-end", id: 40, source: 'Here is the patch.\n```openui\nroot = null\n```', outcome: "complete" });
+  } else {
+    await send({ type: "apply-patch", session, source: "root = null" });
+  }
+  expect(original.removed).toBe(true);
+  expect(figma.currentPage.children).toEqual([unrelated]);
+  expect(state()).toMatchObject({ session, source: "", fields: [], tools: [], state: {} });
+  expect(events.filter(({ type }) => type === "program-source").at(-1)).toEqual({ type: "program-source", source: "" });
+  expect(events.filter((message) => message.type === "status").at(-1)).toMatchObject({ text: "Patch applied.", error: false });
+  await send({ type: "apply-patch", session, source: 'root = TextContent("Restored")' });
+  expect(state().session).toBe(session);
+  expect(serialize(figma.currentPage.children)).toContain("Restored");
+});
+
 test("an invalid replacement leaves the live program and layers usable, and a query-driven root can wait for data", async () => {
   let finish!: (value: string) => void;
   const load = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
@@ -636,6 +1069,11 @@ test("an invalid replacement leaves the live program and layers usable, and a qu
   const button = layer(original, "button");
   const tree = serialize([original]);
   const errors = () => events.filter((message) => message.type === "diagnostics").at(-1);
+
+  await send({ type: "apply-patch", session: session!, source: "root = (" });
+  expect(state()).toMatchObject({ session, source });
+  expect(serialize([canvas()])).toBe(tree);
+  expect(events.filter((message) => message.type === "status").at(-1)).toMatchObject({ error: true });
 
   await send({ type: "apply-patch", session: session!, source: "root = BadWidget()" });
   expect(errors()).toMatchObject({ errors: expect.arrayContaining([

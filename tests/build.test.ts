@@ -146,21 +146,26 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     const stream = createProgramStream();
     const first = 'root = Stack([fixed, later])\nfixed = TextContent("Retain me")\n';
     await ui.onmessage({ type: "stream-preview", id: 2, root: stream.push(first).root });
-    const [stack] = canvas.children;
-    if (stack.type !== "FRAME") throw new Error("Expected a stream root frame");
+    const staged = figma.currentPage.children[1];
+    const stack = staged?.type === "FRAME" ? staged.children[0] : undefined;
+    if (stack?.type !== "FRAME") throw new Error("Expected a stream root frame");
+    expect(serialize([canvas])).toBe(current);
     const [fixed] = stack.children;
     const last = 'later = TextContent("Arrived")';
     await ui.onmessage({ type: "stream-preview", id: 1, root: stream.push(last).root });
     expect(stack.children).toEqual([fixed]);
     await ui.onmessage({ type: "stream-preview", id: 2, root: stream.end().root });
     const [, later] = stack.children;
-    const created = figma.stats.created;
     await ui.onmessage({ type: "stream-end", id: 2, source: first + last, outcome: "complete" });
     expect(figma.currentPage.children).toEqual([canvas]);
-    expect(canvas.children).toEqual([stack]);
-    expect(stack.children).toEqual([fixed, later]);
+    expect(staged.removed).toBe(true);
+    expect(fixed.removed).toBe(true);
+    expect(later.removed).toBe(true);
+    expect(serialize([canvas])).toContain("Retain me");
     expect(serialize([canvas])).toContain("Arrived");
-    expect(figma.stats.created).toBe(created);
+    const committedStack = canvas.children[0];
+    if (committedStack?.type !== "FRAME") throw new Error("Expected a committed root frame");
+    const committedChildren = [...committedStack.children];
     expect(posted.at(-1)).toEqual({ type: "stream-finished", id: 2 });
 
     if (!startChat) throw new Error("The iframe didn't register the chat handler");
@@ -210,7 +215,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     for (const message of requests.slice(requestOffset)) await ui.onmessage(message);
     for (const pluginMessage of posted.slice(replyOffset)) receive({ source: parent, data: { pluginMessage } });
     expect(fields.program.value).toContain(delta);
-    expect(stack.children).toEqual([fixed, later]);
+    expect(committedStack.children).toEqual(committedChildren);
     expect(serialize([canvas])).toContain("Refined");
 
     const invalid = "root = BadWidget()";
@@ -227,7 +232,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     for (const pluginMessage of posted.slice(invalidReplyOffset)) receive({ source: parent, data: { pluginMessage } });
     expect(fields.program.value).toBe(invalid);
     expect(fields.status.dataset?.error).toBe("true");
-    expect(stack.children).toEqual([fixed, later]);
+    expect(committedStack.children).toEqual(committedChildren);
     expect(serialize([canvas])).toContain("Refined");
     expect(diagnostics.children).toContainEqual(expect.objectContaining({
       children: expect.arrayContaining([expect.objectContaining({ textContent: "unknown-component · root" })]),
@@ -273,8 +278,8 @@ missing = ImageBlock("${brokenImage}", "Missing sample")
     await ui.onmessage({ type: "stream-start", id: 5, theme: "light" });
     await ui.onmessage({ type: "stream-preview", id: 5, root: createProgramStream().push(imageSource).root });
     expect(posted.slice(imageReplyOffset).filter((message) => message.type === "load-image")).toEqual([]);
-    const rectangle = (index: number) => {
-      const root = canvas.children[0];
+    const rectangle = (index: number, parent = canvas) => {
+      const root = parent.children[0];
       const component = root?.type === "FRAME" ? root.children[index] : undefined;
       const wrapper = component?.type === "FRAME" ? component.children[0] : undefined;
       const node = wrapper?.type === "FRAME" ? wrapper.children[0] : undefined;
@@ -283,14 +288,15 @@ missing = ImageBlock("${brokenImage}", "Missing sample")
     };
     const imageFill = (node: ReturnType<typeof rectangle>) =>
       node.fills.find((paint) => paint.type === "IMAGE")?.imageHash;
+    const preview = figma.currentPage.children[1];
+    if (preview?.type !== "FRAME") throw new Error("Expected a preview frame");
+    const placeholder = imageFill(rectangle(0, preview));
+    expect(placeholder).toBeDefined();
+    expect(imageFill(rectangle(1, preview))).toBe(placeholder);
+    await ui.onmessage({ type: "stream-end", id: 5, source: imageSource, outcome: "complete" });
+    expect(preview.removed).toBe(true);
     const redLayer = rectangle(0);
     const blueLayer = rectangle(1);
-    const placeholder = imageFill(redLayer);
-    expect(placeholder).toBeDefined();
-    expect(imageFill(blueLayer)).toBe(placeholder);
-    await ui.onmessage({ type: "stream-end", id: 5, source: imageSource, outcome: "complete" });
-    expect(rectangle(0)).toBe(redLayer);
-    expect(rectangle(1)).toBe(blueLayer);
     expect(imageFill(redLayer)).toBe(placeholder);
     const loads = posted.slice(imageReplyOffset).filter((message) => message.type === "load-image");
     expect(loads.map(({ source }) => source)).toEqual([firstImage, embeddedImage, brokenImage]);

@@ -37,9 +37,8 @@ inserts the new layers and keeps the existing siblings.
 
 All 84 default component signatures have serialized native layer snapshots.
 The renderer uses editable text, auto-layout frames, table grids, vector and
-shape chart marks, and image fills backed by a placeholder until loaded. It
-stores the image source and alt text as plugin data. Light and dark share the
-same retained layers.
+shape chart marks, and image fills backed by a placeholder until loaded. Light
+and dark share the same retained layers.
 
 Six bundled prompt examples and a targeted fenced-stream case produce the
 same final tree as batch rendering. The targeted case checks both occurrences
@@ -52,7 +51,7 @@ of a forward reference before, during, and after its definition arrives.
 3. Open **OpenUI Figma** from the Development menu. Choose **Offline examples →
    Acquisition dashboard**, enter a chat prompt, or paste OpenUI Lang source.
 
-Each render in the same plugin session updates the retained canvas on the
+Each completed render in the same plugin session updates the retained canvas on the
 current page. The canvas commands can also use the current source to render on a new
 OpenUI page or at the top-left of the selection. **Clear canvas** removes the
 managed frame, and **Detach** strips this plugin’s data recursively so the
@@ -72,11 +71,11 @@ network hosts. The endpoint must permit browser requests from Figma's iframe,
 which has a null origin. The development manifest allows localhost on common
 ports, including 11434 for Ollama and 1234 for LM Studio. If your server uses
 another port, add its explicit localhost URL to `devAllowedDomains`.
-The iframe batches parser updates at 80 ms and the main thread retains the
-canvas as snapshots arrive. A completed stream activates the program. On
-failure or cancellation, the panel keeps the partial source and the main
-thread restores the previously committed canvas. A first stream can leave an
-inert preview in place.
+The iframe batches parser updates at 80 ms. The main thread paints one
+snapshot at a time and keeps the latest pending preview. Replacement previews
+build in a temporary native frame alongside the committed canvas. A completed
+stream reconciles the final program and enables its interactions. On failure or
+cancellation, the panel keeps the partial source and the preview is removed.
 
 **Offline examples** replays curated traces for an acquisition dashboard, a
 launch tracker, workspace preferences, and a field guide. Replay uses the
@@ -93,12 +92,22 @@ Follow-up suggestions send their displayed text and the enclosing form's
 current values. Tabs show the first panel during preview and keep hidden
 panels as editable layers.
 
+Submit validation applies to the button's enclosing form. Actions outside a
+form still receive page-level field values. Table cells can contain interactive
+components. Select an EditableTable cell to open its typed editor in **Canvas
+state**. **Save Changes** publishes the changed rows in the named field and
+starts an assistant follow-up. **Reset** restores the last saved rows or the
+initial rows if the table has never been saved. A bound modal defaults to closed
+when its open value is unset. **Close dialog** writes false to that field.
+A visible bound callout dismisses itself after three seconds.
+
 After commit the iframe decodes base64 data URLs and fetches HTTP(S) sources
 from manifest-allowed hosts. Remote servers must permit cross-origin access
 from the iframe. The plugin passes PNG, JPEG, or GIF bytes to
 `figma.createImage`, caches each source for the session, and keeps the
-placeholder while loading or after an error. The same layer carries the fill
-and alt text throughout. Chart line and area variants use straight segments
+placeholder while loading or after an error. The same layer carries the fill,
+a short image ID, and bounded alt text. Keeping the source in memory lets even a
+large data URL use a small plugin data entry. Chart line and area variants use straight segments
 for the natural interpolation option.
 
 ## Phase 2b
@@ -115,9 +124,11 @@ React, Swift, and Kotlin and links each requirement to its tests.
   results for unchanged queries, and matching layer IDs. The plugin evaluates
   the merged program before committing it. An unusable replacement leaves the
   current program active and keeps the draft and its diagnostics in the panel.
-  A renderable query-driven entry can wait for data.
+  A renderable query-driven entry can wait for data. Explicit deletion of the
+  final entry removes the managed canvas and keeps the merged session patchable.
 - Form fields show errors in **Canvas state** and beside the native control.
   The panel lists diagnostic codes, statement IDs, and hints when available.
+  Missing-root, enum, and runtime expression diagnostics wait for stream completion.
   When a builder throws, its last successful layers remain while the siblings
   update. The `render-error` diagnostic includes the component and statement
   ID. Tool loading and failures appear in the panel and on canvas.
@@ -199,8 +210,12 @@ tool descriptors to document available calls in generated prompts.
 
 ### Verification
 
-Run `npm ci`, `npm run fixtures`, `npm run typecheck`, `npm test`, and
-`npm run build`. The GitHub Actions workflow runs the same checks with the
-matching upstream checkout pinned beside this repository. 
-Figma Desktop import, visual review, a live model-provider run, and hosted CI
-execution remain unverified.
+Round 2 passed typecheck, **220 tests across 11 files**, and the build for both
+manifest entry points. The suite includes **59 Level 1 program fixtures**, **12
+Level 2 interaction fixtures**, **37 plugin interaction tests**, and all four
+offline replays. Run Vitest with
+`npx vitest run --pool=forks --no-file-parallelism`. The GitHub Actions workflow
+uses the same flags with the pinned upstream checkout beside this repository.
+See [GAP_REVIEW.md](GAP_REVIEW.md) for the acceptance checks. Figma
+Desktop import and layout, the demo recording, live-provider behavior, real-host
+image loading, and hosted CI execution remain unverified.

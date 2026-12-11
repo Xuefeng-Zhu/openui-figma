@@ -41,7 +41,7 @@ test("dark mode restyles retained native layers, and bound field defaults are re
   expect(figma.stats).toMatchObject({ created, removed: 0 });
   const dark = serialize(figma.currentPage.children);
   expect(dark).toContain("Saved name");
-  expect(dark).toContain('imageSource="https://example.org/photo.jpg"');
+  expect(dark).toContain('imageId="1"');
   expect(dark).toContain("fill=#303e53,IMAGE");
   expect(dark).not.toBe(light);
   expect(dark).toMatchSnapshot();

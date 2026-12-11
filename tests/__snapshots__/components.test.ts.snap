@@ -228,17 +228,18 @@ exports[`DatePicker 1`] = `
 
 exports[`EditableTable 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
-  FRAME "EditableTable · root" openuiDescription="stock" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=1,1 gap=1
-    FRAME "Column 1" VERTICAL hugxhug gap=1
-      FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Count" openuiDescription="Count" fill=#19263b Inter/Bold 12px width=106 RIGHT "Count"
-      FRAME "Row oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · 2" openuiDescription="2" fill=#536782 Inter/Regular 12px width=106 RIGHT "2"
-    FRAME "Column 2" VERTICAL hugxhug gap=1
-      FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Site" openuiDescription="Site" fill=#19263b Inter/Bold 12px width=106 "Site"
-      FRAME "Row oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · a" openuiDescription="a" fill=#536782 Inter/Regular 12px width=106 "a""
+  FRAME "EditableTable · root" openuiDescription="stock" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=1,1 gap=10
+    FRAME "Grid" HORIZONTAL hugxhug gap=1
+      FRAME "Count" VERTICAL hugxhug gap=1
+        FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Count" openuiDescription="Count" fill=#19263b Inter/Bold 12px width=106 RIGHT "Count"
+        FRAME "Count · oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · 2" openuiDescription="2" fill=#536782 Inter/Regular 12px width=106 RIGHT "2"
+      FRAME "Site" VERTICAL hugxhug gap=1
+        FRAME "Header" fill=#e9eef5 VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Site" openuiDescription="Site" fill=#19263b Inter/Bold 12px width=106 "Site"
+        FRAME "Site · oak" fill=#ffffff VERTICAL 124x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · A" openuiDescription="A" fill=#536782 Inter/Regular 12px width=106 "A""
 `;
 
 exports[`EntityList 1`] = `
@@ -348,7 +349,7 @@ exports[`ImageBlock 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ImageBlock · root" openuiDescription="Trail" statementId="root" VERTICAL hugxhug gap=8
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image · Trail" imageAlt="Trail" imageSource="https://example.org/photo.jpg" openuiDescription="Trail" fill=#e9eef5,IMAGE radius=9 316x176
+      RECTANGLE "Image · Trail" imageAlt="Trail" imageId="1" openuiDescription="Trail" fill=#e9eef5,IMAGE radius=9 316x176
       TEXT "Alt text · Trail" openuiDescription="Trail" fill=#536782 Inter/Regular 12px width=316 "Trail""
 `;
 
@@ -356,7 +357,7 @@ exports[`ImageGallery 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ImageGallery · root" openuiDescription="ImageGallery" statementId="root" HORIZONTAL 400xhug gap=9 wrap=9
     FRAME "Image 1" VERTICAL hugxhug gap=5
-      RECTANGLE "Image · Trail" imageAlt="Trail" imageSource="https://example.org/photo.jpg" openuiDescription="Trail" fill=#e9eef5,IMAGE radius=9 124x86
+      RECTANGLE "Image · Trail" imageAlt="Trail" imageId="1" openuiDescription="Trail" fill=#e9eef5,IMAGE radius=9 124x86
       TEXT "Alt text · Trail" openuiDescription="Trail" fill=#536782 Inter/Regular 12px width=124 "Trail""
 `;
 
@@ -364,7 +365,7 @@ exports[`ImageText 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ImageText · root" openuiDescription="Oak" statementId="root" HORIZONTAL hugxhug gap=8
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image · Oak" imageAlt="Oak" imageSource="https://example.org/oak.jpg" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 42x42
+      RECTANGLE "Image · Oak" imageAlt="Oak" imageId="1" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 42x42
       TEXT "Alt text · Oak" openuiDescription="Oak" fill=#536782 Inter/Regular 12px width=42 "Oak"
     FRAME "Copy" VERTICAL hugxhug gap=4
       TEXT "title · Oak" openuiDescription="Oak" fill=#19263b Inter/Bold 14px width=148 "Oak"
@@ -375,7 +376,7 @@ exports[`ImageTextLarge 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ImageTextLarge · root" openuiDescription="Oak" statementId="root" VERTICAL hugxhug gap=8
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image · Oak" imageAlt="Oak" imageSource="https://example.org/oak.jpg" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 220x112
+      RECTANGLE "Image · Oak" imageAlt="Oak" imageId="1" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 220x112
       TEXT "Alt text · Oak" openuiDescription="Oak" fill=#536782 Inter/Regular 12px width=220 "Oak"
     FRAME "Copy" VERTICAL hugxhug gap=4
       TEXT "title · Oak" openuiDescription="Oak" fill=#19263b Inter/Bold 14px width=220 "Oak"
@@ -440,7 +441,7 @@ exports[`ListItem 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ListItem · root · Oak" openuiDescription="Oak" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image · Oak" imageAlt="Oak" imageSource="https://example.org/oak.jpg" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 34x34
+      RECTANGLE "Image · Oak" imageAlt="Oak" imageId="1" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 34x34
     FRAME "Copy" VERTICAL hugxhug gap=4
       TEXT "title · Oak" openuiDescription="Oak" fill=#19263b Inter/Bold 14px "Oak"
       TEXT "subtitle · North park" openuiDescription="North park" fill=#536782 Inter/Regular 12px "North park"
@@ -790,21 +791,28 @@ exports[`TabItem 1`] = `
 
 exports[`Table 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
-  FRAME "Table · root" openuiDescription="Table" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 HORIZONTAL hugxhug padding=1,1 gap=1
-    FRAME "Col · root.0" openuiDescription="Name" statementId="root" VERTICAL hugxhug gap=1
-      FRAME "Heading" fill=#e9eef5 VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Name" openuiDescription="Name" fill=#19263b Inter/Bold 12px width=120 "Name"
-      FRAME "Row 1" fill=#ffffff VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Oak" openuiDescription="Oak" fill=#536782 Inter/Regular 12px width=120 "Oak"
-      FRAME "Row 2" fill=#f8fafc VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Pine" openuiDescription="Pine" fill=#536782 Inter/Regular 12px width=120 "Pine"
-    FRAME "Col · root.1" openuiDescription="Count" statementId="root" VERTICAL hugxhug gap=1
-      FRAME "Heading" fill=#e9eef5 VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · Count" openuiDescription="Count" fill=#19263b Inter/Bold 12px width=76 RIGHT "Count"
-      FRAME "Row 1" fill=#ffffff VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · 4" openuiDescription="4" fill=#536782 Inter/Regular 12px width=76 RIGHT "4"
-      FRAME "Row 2" fill=#f8fafc VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
-        TEXT "Cell text · 9" openuiDescription="9" fill=#536782 Inter/Regular 12px width=76 RIGHT "9""
+  FRAME "Table · root" openuiDescription="Table" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=1,1 gap=1
+    FRAME "Heading" HORIZONTAL hugxhug gap=1 align=CENTER/MIN
+      FRAME "Col · root.0" openuiDescription="Name" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Heading" fill=#e9eef5 VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Name" openuiDescription="Name" fill=#19263b Inter/Bold 12px width=120 "Name"
+      FRAME "Col · root.1" openuiDescription="Count" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Heading" fill=#e9eef5 VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Count" openuiDescription="Count" fill=#19263b Inter/Bold 12px width=76 RIGHT "Count"
+    FRAME "Row 1" HORIZONTAL hugxhug gap=1 align=CENTER/MIN
+      FRAME "Col · root.0" openuiDescription="Name" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Row 1" fill=#ffffff VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Oak" openuiDescription="Oak" fill=#536782 Inter/Regular 12px width=120 "Oak"
+      FRAME "Col · root.1" openuiDescription="Count" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Row 1" fill=#ffffff VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · 4" openuiDescription="4" fill=#536782 Inter/Regular 12px width=76 RIGHT "4"
+    FRAME "Row 2" HORIZONTAL hugxhug gap=1 align=CENTER/MIN
+      FRAME "Col · root.0" openuiDescription="Name" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Row 2" fill=#f8fafc VERTICAL 138x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · Pine" openuiDescription="Pine" fill=#536782 Inter/Regular 12px width=120 "Pine"
+      FRAME "Col · root.1" openuiDescription="Count" statementId="root" VERTICAL hugxhug gap=8
+        FRAME "Row 2" fill=#f8fafc VERTICAL 94x31 padding=6,9 gap=8 align=MIN/CENTER clip
+          TEXT "Cell text · 9" openuiDescription="9" fill=#536782 Inter/Regular 12px width=76 RIGHT "9""
 `;
 
 exports[`Tabs 1`] = `
@@ -882,7 +890,7 @@ exports[`VisualCardItem 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "VisualCardItem · root" openuiDescription="VisualCardItem" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL 232xhug padding=14,14 gap=10
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 202x112
+      RECTANGLE "Image" imageId="1" fill=#e9eef5,IMAGE radius=9 202x112
     FRAME "Tag · root.1" openuiDescription="New" statementId="root" fill=#e9eef5 radius=12 HORIZONTAL hugxhug padding=3,8 gap=4 align=CENTER/MIN
       TEXT "text · New" openuiDescription="New" fill=#536782 Inter/Bold 12px "New"
     FRAME "BoldText · root.0" openuiDescription="BoldText" statementId="root" VERTICAL hugxhug gap=4
@@ -894,7 +902,7 @@ exports[`dark mode restyles retained native layers, and bound field defaults are
   FRAME "Stack · root" openuiDescription="Stack" statementId="root" VERTICAL hugxhug gap=12
     FRAME "Image · avatar" openuiDescription="Trail" statementId="avatar" VERTICAL hugxhug gap=8
       FRAME "Image fill" VERTICAL hugxhug gap=5
-        RECTANGLE "Image · Trail" imageAlt="Trail" imageSource="https://example.org/photo.jpg" openuiDescription="Trail" fill=#303e53,IMAGE radius=9 244x136
+        RECTANGLE "Image · Trail" imageAlt="Trail" imageId="1" openuiDescription="Trail" fill=#303e53,IMAGE radius=9 244x136
         TEXT "Alt text · Trail" openuiDescription="Trail" fill=#aabdd5 Inter/Regular 12px width=244 "Trail"
     FRAME "Input · field" openuiDescription="name" statementId="field" fill=#1c2534 stroke=#3b4c64/1 radius=8 VERTICAL 244xhug padding=8,11 gap=7
       TEXT "Value · Saved name" openuiDescription="Saved name" fill=#eef3fb Inter/Regular 14px width=220 "Saved name""

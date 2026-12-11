@@ -1,5 +1,5 @@
 import type { ElementNode } from "@openuidev/lang-core";
-import type { FigmaAPI, NativeFrame, NativePage } from "../figma-api";
+import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
 import type { FigmaLibrary } from "../figma-library";
 import { componentView, type ComponentOptions } from "./components";
 import { ImageFills } from "./images";
@@ -7,7 +7,7 @@ import { loadFonts, reconcile } from "./reconcile";
 import type { ToolActivity } from "../protocol";
 import { frame, label, resolvePalette, type Activation, type Theme, type ThemeTokens } from "./view";
 
-export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors" | "onError"> {
+export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors" | "onError" | "tables"> {
   theme?: Theme;
   tokens?: ThemeTokens;
   streaming?: boolean;
@@ -64,10 +64,16 @@ export class FigmaRenderer {
         },
       ] : [];
       this.activations.clear();
-      this.layers = reconcile(
-        { api: this.api, images: this.images, loadImages: !streaming, actions: this.activations },
-        this.page, this.layers, views,
-      );
+      const created: NativeNode[] = [];
+      try {
+        this.layers = reconcile(
+          { api: this.api, images: this.images, loadImages: !streaming, actions: this.activations, created },
+          this.page, this.layers, views,
+        );
+      } catch (error) {
+        for (const node of created.reverse()) if (!node.removed) node.remove();
+        throw error;
+      }
       return this.canvas;
     });
     this.pending = update.then(() => undefined, () => undefined);

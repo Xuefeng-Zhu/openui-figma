@@ -8,42 +8,51 @@ const placeholderPng = new Uint8Array([
   0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ]);
 
-interface ImageLoad {
-  hash?: string;
-  waiting?: Set<NativeRectangle>;
-}
+export const imageIdKey = "imageId";
+
+type ImageLoad =
+  | { status: "idle" }
+  | { status: "pending"; waiting: Set<NativeRectangle> }
+  | { status: "finished"; hash?: string };
 
 export class ImageFills {
-  private readonly sources = new Map<string, ImageLoad>();
+  private readonly sources = new Map<string, { id: string; load: ImageLoad }>();
   private placeholderHash?: string;
 
   constructor(private readonly api: FigmaAPI, private readonly request?: (source: string) => void) {}
 
   paint(node: NativeRectangle, { src, alt }: { src: string; alt: string }, fill?: RGB) {
-    node.setPluginData("imageSource", src);
-    node.setPluginData("imageAlt", alt);
-    const hash = this.sources.get(src)?.hash ?? (this.placeholderHash ??= this.api.createImage(placeholderPng).hash);
+    const image = this.sources.get(src);
+    node.setPluginData(imageIdKey, image?.id ?? "");
+    node.setPluginData("imageAlt", alt.slice(0, 1024));
+    const loaded = image?.load.status === "finished" ? image.load.hash : undefined;
+    const hash = loaded ?? (this.placeholderHash ??= this.api.createImage(placeholderPng).hash);
     node.fills = [...(fill ? [solid(fill)] : []), {
       type: "IMAGE", imageHash: hash, scaleMode: "FILL",
     }];
   }
 
   load(node: NativeRectangle, source: string) {
-    if (!source || !this.request) return;
-    const image = this.sources.get(source);
-    if (image) {
-      image.waiting?.add(node);
-      return;
+    if (!source) return;
+    let image = this.sources.get(source);
+    if (!image) {
+      image = { id: String(this.sources.size + 1), load: { status: "idle" } };
+      this.sources.set(source, image);
     }
-    this.sources.set(source, { waiting: new Set([node]) });
-    this.request(source);
+    if (node.getPluginData(imageIdKey) !== image.id) node.setPluginData(imageIdKey, image.id);
+    if (!this.request) return;
+    if (image.load.status === "pending") image.load.waiting.add(node);
+    else if (image.load.status === "idle") {
+      image.load = { status: "pending", waiting: new Set([node]) };
+      this.request(source);
+    } else if (image.load.hash) this.applyLoadedFill(node, image.load.hash);
   }
 
   receive(source: string, bytes: Uint8Array | null) {
     const image = this.sources.get(source);
-    if (!image?.waiting) return;
-    const { waiting } = image;
-    image.waiting = undefined;
+    if (image?.load.status !== "pending") return;
+    const { waiting } = image.load;
+    image.load = { status: "finished" };
     if (!bytes?.length) return;
     let hash: string;
     try {
@@ -52,13 +61,17 @@ export class ImageFills {
       // Figma rejects unsupported and malformed image data. Keep the placeholder.
       return;
     }
-    image.hash = hash;
+    image.load = { status: "finished", hash };
     for (const node of waiting) {
-      if (node.removed || node.getPluginData("imageSource") !== source) continue;
-      const { fills } = node;
-      if (!Array.isArray(fills)) continue;
-      node.fills = fills.map((paint: Paint) => paint.type === "IMAGE" && paint.imageHash === this.placeholderHash
-        ? { ...paint, imageHash: hash } : paint);
+      if (node.removed || node.getPluginData(imageIdKey) !== image.id) continue;
+      this.applyLoadedFill(node, hash);
     }
+  }
+
+  private applyLoadedFill(node: NativeRectangle, hash: string) {
+    const { fills } = node;
+    const isPlaceholder = (paint: Paint) => paint.type === "IMAGE" && paint.imageHash === this.placeholderHash;
+    if (!Array.isArray(fills) || !fills.some(isPlaceholder)) return;
+    node.fills = fills.map((paint: Paint) => isPlaceholder(paint) ? { ...paint, imageHash: hash } : paint);
   }
 }

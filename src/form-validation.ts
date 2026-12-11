@@ -2,7 +2,7 @@ import { ACTION_STEPS, validate, type ActionPlan, type ParsedRule } from "@openu
 
 export interface FormValidation {
   edited: Set<string>;
-  submitted: Set<string | undefined>;
+  submitted: Set<string>;
 }
 
 export function isSubmission(variant: unknown, action?: ActionPlan): boolean {

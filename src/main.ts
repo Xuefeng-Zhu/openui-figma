@@ -3,7 +3,7 @@ import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canva
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
 import { pluginLibrary } from "./plugin-config";
-import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
+import { defaultSettings, isPanelMessage, isSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
 import { ImageFills } from "./renderer/images";
 import type { Activation, Theme } from "./renderer/view";
@@ -21,7 +21,22 @@ const api: FigmaAPI = figma;
 const images = new ImageFills(api, (source) => post({ type: "load-image", source }));
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
-let stream: { id: number; page: NativePage; theme: Theme; patchSession?: number; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
+interface Stream {
+  id: number;
+  page: NativePage;
+  theme: Theme;
+  patchSession?: number;
+  preview?: FigmaRenderer;
+  diagnostics: OpenUIError[];
+}
+let stream: Stream | undefined;
+type PreviewMessage = Extract<PanelMessage, { type: "stream-preview" }>;
+let incomingStream: { id: number; patch: boolean } | undefined;
+interface QueuedPreview {
+  message: PreviewMessage | undefined;
+  completion: Promise<void>;
+}
+let queuedPreview: QueuedPreview | undefined;
 let pending = Promise.resolve();
 let nextSession = 0;
 let selectionPage = figma.currentPage.id;
@@ -106,7 +121,7 @@ function scheduleUpdate(page: NativePage, surface: Surface, program: Interactive
 
 function renderOptions(theme: Theme, program: InteractiveProgram, view: ReturnType<InteractiveProgram["render"]>) {
   return {
-    theme, actions: view.actions, fieldErrors: view.fieldErrors, tools: view.tools,
+    theme, actions: view.actions, fieldErrors: view.fieldErrors, tools: view.tools, tables: view.tables,
     retryTool: (statement: string) => program.retryTool(statement),
     onError: (error: OpenUIError) => { view.errors = [...view.errors, error]; },
   };
@@ -129,11 +144,11 @@ async function activate(page: NativePage, surface: Surface, program: Interactive
 interface RenderRequest {
   placement?: RenderPlacement;
   id?: number;
-  showedPreview?: boolean;
+  preview?: FigmaRenderer;
 }
 
 async function renderSource(page: NativePage, source: string, theme: Theme, request: RenderRequest = {}) {
-  const { placement, id, showedPreview } = request;
+  const { placement, id, preview } = request;
   const origin = placement === "selection" ? selectionOrigin(figma.currentPage.selection) : undefined;
   if (placement === "selection" && !origin) {
     report("Select a layer before rendering at the selection.", true);
@@ -146,11 +161,6 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   const view = program.render();
   if (!view.root && !view.waitingForRoot) {
     program.dispose();
-    if (showedPreview) {
-      const existing = pages.get(page.id);
-      if (existing?.program) await redraw(page, existing, existing.program);
-      else await existing?.renderer.render(null);
-    }
     surfaceFor(page).rejectedDiagnostics = view.errors;
     if (page.id === figma.currentPage.id) publishState();
     report(view.errors[0]?.message || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
@@ -163,10 +173,17 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
     page.name = "OpenUI";
   }
   surface = surfaceFor(page);
+  const renderer = surface.program ? surface.renderer : preview ?? surface.renderer;
   let canvas;
   try {
-    canvas = await surface.renderer.render(view.root, renderOptions(theme, program, view));
+    const options = renderOptions(theme, program, view);
+    if (preview && preview !== renderer) {
+      // Check the final layout on the staged tree before changing existing layers.
+      await preview.render(view.root, { ...options, streaming: true, onError: undefined });
+    }
+    canvas = await renderer.render(view.root, options);
     if (canvas) {
+      if (renderer === preview) canvas.name = "OpenUI";
       canvas.setPluginData(canvasKey, "1");
       if (origin) {
         canvas.x = origin.x;
@@ -184,6 +201,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   }
 
   surface.program?.dispose();
+  surface.renderer = renderer;
   surface.program = program;
   surface.theme = theme;
   surface.rejectedDiagnostics = undefined;
@@ -232,6 +250,14 @@ async function resumeSurface(page: NativePage) {
   const surface = pages.get(page.id);
   if (surface?.program) await redraw(page, surface, surface.program);
   else if (figma.currentPage.id === page.id) publishState();
+}
+
+async function discardPreview({ preview, page }: Stream) {
+  if (!preview || pages.get(page.id)?.renderer === preview) return;
+  const staged = preview.canvas;
+  await preview.render(null);
+  const committed = pages.get(page.id)?.renderer.canvas;
+  if (staged && committed && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([committed]);
 }
 
 function canvasCommand(command: "clear" | "detach") {
@@ -290,8 +316,67 @@ figma.on("selectionchange", () => {
   });
 });
 
+async function paintPreview(message: PreviewMessage) {
+  if (!stream || stream.id !== message.id || stream.patchSession !== undefined) return;
+  const active = stream;
+  const { page, theme } = active;
+  active.diagnostics = [...(message.diagnostics ?? [])];
+  if (message.root) {
+    const preview = active.preview ??= new FigmaRenderer(api, page, pluginLibrary, images);
+    const first = !preview.canvas;
+    try {
+      const canvas = await preview.render(message.root, {
+        theme, streaming: true, onError: (error) => active.diagnostics.push(error),
+      });
+      if (canvas && first) {
+        canvas.name = "OpenUI preview";
+        const committed = pages.get(page.id)?.renderer.canvas;
+        if (committed) {
+          canvas.x = committed.x + committed.width + 32;
+          canvas.y = committed.y;
+        }
+        if (figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
+      }
+    } catch (error) {
+      await discardPreview(active);
+      active.preview = undefined;
+      throw error;
+    }
+  }
+  if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: active.diagnostics });
+}
+
+function queuePreview(message: PreviewMessage): Promise<void> | undefined {
+  if (!incomingStream || incomingStream.id !== message.id || incomingStream.patch) return;
+  if (queuedPreview) {
+    queuedPreview.message = message;
+    return queuedPreview.completion;
+  }
+  const batch: QueuedPreview = {
+    message,
+    completion: enqueue(() => {
+      if (queuedPreview === batch) queuedPreview = undefined;
+      if (batch.message) return paintPreview(batch.message);
+    }, message.id),
+  };
+  queuedPreview = batch;
+  return batch.completion;
+}
+
 figma.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
+  if (message.type === "stream-preview") return queuePreview(message);
+  if (message.type === "stream-end") {
+    if (incomingStream?.id !== message.id) return;
+    // Completion drains the newest preview. Cancellation skips it and waits only for the paint in progress.
+    if (queuedPreview && message.outcome !== "complete") queuedPreview.message = undefined;
+    queuedPreview = undefined;
+    incomingStream = undefined;
+  } else if (message.type === "stream-start") {
+    if (queuedPreview) queuedPreview.message = undefined;
+    queuedPreview = undefined;
+    incomingStream = { id: message.id, patch: message.patchSession !== undefined };
+  }
   return enqueue(async () => {
     switch (message.type) {
       case "image-result":
@@ -349,27 +434,14 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "stream-start":
-        stream = { id: message.id, page: figma.currentPage, theme: message.theme, ...(message.patchSession === undefined ? {} : { patchSession: message.patchSession }), showedPreview: false, diagnostics: [] };
+        if (stream) await discardPreview(stream);
+        stream = { id: message.id, page: figma.currentPage, theme: message.theme, patchSession: message.patchSession, diagnostics: [] };
         publishState();
         break;
-      case "stream-preview": {
-        if (!stream || stream.id !== message.id || stream.patchSession !== undefined) break;
-        const { page, theme } = stream;
-        stream.diagnostics = [...(message.diagnostics ?? [])];
-        if (message.root) {
-          const canvas = await surfaceFor(page).renderer.render(message.root, {
-            theme, streaming: true, onError: (error) => stream?.diagnostics.push(error),
-          });
-          if (canvas) canvas.setPluginData(canvasKey, "1");
-          if (canvas && !stream.showedPreview && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
-          stream.showedPreview = true;
-        }
-        if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: stream.diagnostics });
-        break;
-      }
       case "stream-end": {
         if (!stream || stream.id !== message.id) break;
-        const { page, theme, showedPreview, patchSession } = stream;
+        const active = stream;
+        const { page, theme, preview, patchSession } = active;
         stream = undefined;
         try {
           if (message.outcome !== "complete") {
@@ -377,13 +449,20 @@ figma.ui.onmessage = (message: unknown) => {
           } else if (patchSession !== undefined) {
             await applyPatch(page, patchSession, message.source, message.id);
           } else if (message.source.trim()) {
-            await renderSource(page, message.source, theme, { id: message.id, showedPreview });
+            await renderSource(page, message.source, theme, { id: message.id, preview });
           } else {
             await resumeSurface(page);
             report("The endpoint returned no OpenUI program.", true, message.id);
           }
+        } catch (error) {
+          await resumeSurface(page);
+          report(error instanceof Error ? error.message : "The plugin could not finish the request.", true, message.id);
         } finally {
-          post({ type: "stream-finished", id: message.id });
+          try {
+            await discardPreview(active);
+          } finally {
+            post({ type: "stream-finished", id: message.id });
+          }
         }
         break;
       }

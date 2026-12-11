@@ -44,7 +44,12 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?:
 }
 
 function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
-  const errors = enrichErrors(result.meta.errors, library.toJSONSchema(), Object.keys(library.components));
+  // Lang Core reports enum failures as type mismatches, including for a closed statement in a live stream.
+  const diagnostics = streaming
+    ? result.meta.errors.filter(({ code, message }) => code !== "no-root" &&
+      !(code === "type-mismatch" && message.includes('" expects one of [')))
+    : result.meta.errors;
+  const errors = enrichErrors(diagnostics, library.toJSONSchema(), Object.keys(library.components));
   const root = evaluateSnapshot(result, library, streaming ? undefined : errors);
   return { root, result, errors };
 }

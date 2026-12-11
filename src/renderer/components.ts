@@ -1,6 +1,7 @@
 import { isElementNode, type ElementNode, type OpenUIError } from "@openuidev/lang-core";
 import type { FigmaLibrary } from "../figma-library";
 import type { DefaultComponent } from "../default-library";
+import { tableCellKey, tableCellText, tableColumns, tableRows, type TableControls } from "../editable-table";
 import { chartView } from "./charts";
 import { clamp, elements, list, number, record, text } from "./values";
 import {
@@ -12,8 +13,7 @@ interface ItemState {
   index?: number;
   numbered?: boolean;
   selected?: boolean;
-  width?: number;
-  rows?: number;
+  tableRow?: "heading" | number;
   legend?: boolean;
 }
 
@@ -89,6 +89,7 @@ const icons: Readonly<Record<string, string>> = {
 export interface ComponentOptions {
   actions?: ReadonlyMap<ElementNode, Activation>;
   fieldErrors?: ReadonlyMap<ElementNode, string>;
+  tables?: ReadonlyMap<ElementNode, TableControls>;
   library?: FigmaLibrary;
   onError?: (error: OpenUIError) => void;
 }
@@ -138,7 +139,7 @@ function componentBuilder(
       ...(description && showAlt ? [label("Alt text", description, palette.secondary, { width, size: 11 })] : []),
     ], { gap: 5 });
   }
-  return { element, props, typeName, palette, state, render, name, caption, slot, image };
+  return { element, props, typeName, palette, state, render, name, caption, slot, image, tableControls: options.tables?.get(element) };
 }
 
 type UI = ReturnType<typeof componentBuilder>;
@@ -164,11 +165,11 @@ const chart: ComponentBuilder = ({ render, element, palette, slot }) => render(
   { ...panel(palette), gap: 8 },
 );
 
-function cell(key: string, value: unknown, width: number, p: Palette, heading = false, striped = false, right = false) {
-  return frame(key, [label("Cell text", text(value, " "), heading ? p.text : p.secondary, {
+function cell(key: string, value: unknown, width: number, p: Palette, heading = false, striped = false, right = false, content: View[] = []) {
+  return frame(key, content.length ? content : [label("Cell text", text(value, " "), heading ? p.text : p.secondary, {
     width: width - 18, size: 12, bold: heading, align: right ? "RIGHT" : "LEFT",
   })], {
-    width, height: 31, padding: [6, 9], justify: "CENTER", clip: true,
+    width, height: content.length ? undefined : 31, padding: [6, 9], justify: "CENTER", clip: !content.length,
     fill: heading ? p.muted : striped ? p.raised : p.surface,
   });
 }
@@ -176,20 +177,61 @@ function cell(key: string, value: unknown, width: number, p: Palette, heading = 
 const table: ComponentBuilder = ({ render, props, slot, palette: p }) => {
   const columns = elements(props.columns);
   const rows = columns.reduce((max, col) => Math.max(max, list(col.props.data).length), 0);
-  return render(slot("columns", () => ({ rows })), { ...panel(p), ...row, align: "MIN", gap: 1, padding: 1 });
+  const rowStyle = { ...row, gap: 1 };
+  return render([
+    frame("Heading", slot("columns", () => ({ tableRow: "heading" })), rowStyle),
+    ...Array.from({ length: rows }, (_, index) =>
+      frame(`Row ${index + 1}`, slot("columns", () => ({ tableRow: index })), rowStyle)),
+  ], { ...panel(p), gap: 1, padding: 1 });
 };
 
-const editableTable: ComponentBuilder = ({ render, props, palette: p }) => {
-  const columns = list(props.columns).map(record);
-  const rows = list(props.data).map(record);
-  return render(columns.map((column, i) => {
+const tableColumn: ComponentBuilder = ({ render, props, slot, state, palette: p }) => {
+  const values = list(props.data);
+  const numeric = props.type === "number";
+  const width = numeric ? 94 : 138;
+  const heading = cell("Heading", props.label, width, p, true, false, numeric);
+  function body(index: number) {
+    const value = values[index];
+    const content = isElementNode(value) || Array.isArray(value) ? slot("data", undefined, value) : [];
+    return cell(`Row ${index + 1}`, value, width, p, false, index % 2 === 1, numeric, content);
+  }
+  if (state.tableRow === "heading") return render([heading]);
+  if (typeof state.tableRow === "number") return render([body(state.tableRow)]);
+  return render([heading, ...values.map((_, index) => body(index))], { gap: 1 });
+};
+
+const editableTable: ComponentBuilder = ({ render, props, palette: p, tableControls }) => {
+  const columns = tableColumns(props.columns);
+  const rows = tableRows(props.data);
+  const grid = frame("Grid", columns.map((column, i) => {
     const width = clamp(number(column.width, 124), 70, 300);
     const right = column.type === "number";
-    return frame(`Column ${i + 1}`, [
-      cell("Header", column.header ?? column.key, width, p, true, false, right),
-      ...rows.map(({ id, values }, j) => cell(`Row ${text(id, String(j + 1))}`, list(values)[i], width, p, false, j % 2 === 1, right)),
-    ], { gap: 1 });
-  }), { ...panel(p), ...row, align: "MIN", gap: 1, padding: 1 });
+    return frame(column.key, [
+      cell("Header", column.header, width, p, true, false, right),
+      ...rows.map(({ id, values }, j) => {
+        const key = tableCellKey(id, column.key);
+        const field = cell(id, tableCellText(column, values[i]), width, p, false, j % 2 === 1, right);
+        return {
+          ...field, name: `${column.header} · ${id}`,
+          style: tableControls?.selected === key ? { ...field.style, stroke: p.accent } : field.style,
+          activate: tableControls && (() => tableControls.selectCell(key)),
+        };
+      }),
+    ], { gap: 1 }, column.header);
+  }), { ...row, align: "MIN", gap: 1 });
+  const pending = tableControls?.pending;
+  const controls = pending ? [frame("Table changes", [
+    label("Pending edits", pending.count === 1 ? "1 change" : `${pending.count} changes`, p.secondary),
+    {
+      ...frame("Reset", [label("Reset", "Reset", p.text)], { padding: [6, 10], radius: 8, fill: p.raised }),
+      activate: pending.reset,
+    },
+    {
+      ...frame("Save Changes", [label("Save Changes", "Save Changes", p.onAccent)], { padding: [6, 10], radius: 8, fill: p.accent }),
+      activate: pending.save,
+    },
+  ], { ...row, padding: 6 })] : [];
+  return render([grid, ...controls], { ...panel(p), padding: 1 });
 };
 
 function button({ render, slot, caption, name, palette: p, typeName }: UI) {
@@ -321,16 +363,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
     return image(src, alt ?? details, 124, 86, `Image ${i + 1}`);
   }), { ...row, align: "MIN", width: 400, wrap: true, gap: 9 }),
   Table: table,
-  Col: ({ render, props, state, palette: p }) => {
-    const values = list(props.data);
-    const width = state.width ?? (props.type === "number" ? 94 : 138);
-    const numeric = props.type === "number";
-    return render([
-      cell("Heading", props.label, width, p, true, false, numeric),
-      ...Array.from({ length: state.rows ?? values.length }, (_, i) =>
-        cell(`Row ${i + 1}`, values[i], width, p, false, i % 2 === 1, numeric)),
-    ], { gap: 1 });
-  },
+  Col: tableColumn,
   EditableTable: editableTable,
   BarChart: chart,
   HorizontalBarChart: chart,
@@ -504,9 +537,18 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
     ...slot("tag"), ...slot("body"),
   ], { ...panel(p), width: 232 }),
   VisualCardBlock: cardGroup,
-  Modal: ({ render, slot, caption, props, palette: p }) => render([
-    ...caption("title", { size: 19, bold: true }), ...slot("children"),
-  ], { ...panel(p), width: props.size === "lg" ? 468 : props.size === "sm" ? 284 : 360, visible: props.open !== false }),
+  Modal: ({ render, slot, caption, props, palette: p }) => {
+    const { activate, ...dialog } = render([
+      ...caption("title", { size: 19, bold: true }), ...slot("children"),
+    ], { ...panel(p), width: props.size === "lg" ? 468 : props.size === "sm" ? 284 : 360, visible: props.open === true || props.open === "true" });
+    if (activate) {
+      dialog.children.push({
+        ...frame("Close dialog", [label("Close", "Close", p.accent)], { ...row, padding: [6, 10], radius: 8, fill: p.raised }),
+        activate,
+      });
+    }
+    return dialog;
+  },
   FollowUpBlock: ({ render, slot }) => render(slot("items"), { gap: 5 }),
   FollowUpItem: ({ render, caption, palette: p }) => render([
     ...caption("text", { size: 12, bold: true }, p.accent), label("Arrow", "↗", p.accent, { size: 11 }),

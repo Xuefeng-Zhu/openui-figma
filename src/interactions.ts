@@ -1,7 +1,8 @@
 import {
-  isElementNode, parseStructuredRules, resolveStateField, stripReactiveAssign, type ActionPlan, type ElementNode,
+  isElementNode, isReactiveAssign, parseStructuredRules, resolveStateField, stripReactiveAssign, type ActionPlan, type ElementNode,
 } from "@openuidev/lang-core";
 import type { RendererView } from "@openuidev/lang-core/runtime";
+import { prepareTable, type TableControls, type TableDraft } from "./editable-table";
 import { fieldError, isSubmission, type FormValidation } from "./form-validation";
 import type { FieldValue, PanelField } from "./protocol";
 import { clamp, elements, list, number, record, text } from "./renderer/values";
@@ -19,19 +20,21 @@ const groups = new Map<string, { key: string; label: string; multiple?: boolean 
   OptionCards: { key: "value", label: "title", multiple: true },
 }));
 
-export function prepareInteractions(root: ElementNode, view: RendererView, validation: FormValidation) {
+export function prepareInteractions(root: ElementNode, view: RendererView, validation: FormValidation, drafts: Map<string, TableDraft>) {
   const actions = new Map<ElementNode, Activation>();
   const edits = new Map<string, Edit>();
   const fields: PanelField[] = [];
   const fieldErrors = new Map<ElementNode, string>();
-  const invalidForms = new Set<string | undefined>();
+  const invalidForms = new Set<string>();
+  const dismissals = new Map<string, () => void>();
+  const tables = new Map<ElementNode, TableControls>();
 
-  function visit(value: unknown, path: string, form?: string, caption?: string): unknown {
-    if (Array.isArray(value)) return value.map((child, index) => visit(child, `${path}/${index}`, form, caption));
+  function visit(value: unknown, path: string, scope?: { name: string | undefined; path: string }, caption?: string): unknown {
+    if (Array.isArray(value)) return value.map((child, index) => visit(child, `${path}/${index}`, scope, caption));
     if (!isElementNode(value)) {
       if (value && typeof value === "object") {
         const entries = Object.entries(value).map(([key, child]) =>
-          [key, visit(child, `${path}/${key}`, form, caption)] as const);
+          [key, visit(child, `${path}/${key}`, scope, caption)] as const);
         const mapped: Record<string, unknown> = Object.create(null);
         for (const [key, child] of entries) mapped[key] = child;
         return mapped;
@@ -40,26 +43,61 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
     }
     const { typeName } = value;
     const raw = value.props;
-    if (typeName === "Form") form = typeof raw.name === "string" ? raw.name : undefined;
+    if (typeName === "Form") scope = { name: typeof raw.name === "string" ? raw.name : undefined, path };
+    const form = scope?.name;
     if (typeName === "FormControl") caption = text(raw.label);
     const props: ElementNode["props"] = {};
     const node = { ...value, props };
     for (const [key, child] of Object.entries(raw)) {
       props[key] = key === "action" ? child : visit(stripReactiveAssign(child, view.evaluationContext),
-        `${path}/${key}`, form, key === "input" ? caption : undefined);
+        `${path}/${key}`, scope, key === "input" ? caption : undefined);
     }
 
     const action = raw.action as ActionPlan | undefined;
     if (typeName === "Button" || typeName === "IconButton" || Array.isArray(action?.steps)) {
       actions.set(node, () => {
-        if (isSubmission(raw.variant, action)) {
-          validation.submitted.add(form);
-          if (invalidForms.has(form)) return;
+        if (scope && isSubmission(raw.variant, action)) {
+          validation.submitted.add(scope.path);
+          if (invalidForms.has(scope.path)) return;
         }
         return view.triggerAction(text(raw.label ?? raw.title ?? raw.name ?? raw.text), form, action ?? undefined);
       });
     } else if (typeName === "FollowUpItem") {
       actions.set(node, () => view.triggerAction(text(props.text), form));
+    } else if (typeName === "Modal" || typeName === "Callout") {
+      const key = typeName === "Modal" ? "open" : "visible";
+      const binding = raw[key];
+      const field = resolveStateField(key, binding, view.store, view.evaluationContext,
+        (name) => view.getFieldValue(form, name),
+        (name, next) => view.setFieldValue(form, undefined, name, next));
+      const active = field.value === true || field.value === "true";
+      if (typeName === "Modal") {
+        props.open = active;
+        if (active) actions.set(node, () => field.setValue(false));
+      } else if (isReactiveAssign(binding)) {
+        props.visible = active;
+        if (active) {
+          const id = JSON.stringify([path, value.statementId ?? value.componentId, binding]);
+          dismissals.set(id, () => field.setValue(false));
+        }
+      } else {
+        props.visible = true;
+      }
+    } else if (typeName === "EditableTable") {
+      const name = text(raw.name);
+      const id = name || value.statementId || value.componentId || path;
+      let draft = drafts.get(id);
+      if (!draft) {
+        draft = { changes: new Map() };
+        drafts.set(id, draft);
+      }
+      const { data, editor, controls } = prepareTable(props, name, path, view, draft);
+      props.data = data;
+      tables.set(node, controls);
+      if (editor) {
+        fields.push(editor.field);
+        edits.set(editor.field.id, editor.edit);
+      }
     } else if (typeName === "Tabs") {
       const items = elements(props.items);
       const key = `Tabs/${value.statementId ?? value.componentId ?? path}`;
@@ -76,7 +114,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
       const stateField = resolveStateField(name, raw.value, view.store, view.evaluationContext,
         (key) => view.getFieldValue(form, key),
         (key, next) => view.setFieldValue(form, typeName.toLowerCase(), key, next));
-      const key = JSON.stringify([form ?? null, name]);
+      const key = JSON.stringify([scope?.path ?? null, name]);
       const field: Field = {
         ...stateField,
         setValue(next) {
@@ -131,8 +169,8 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
       }
       const error = fieldError(props.value, parseStructuredRules(props.rules));
       if (error) {
-        invalidForms.add(form);
-        if (validation.edited.has(key) || validation.submitted.has(form)) {
+        if (scope) invalidForms.add(scope.path);
+        if (validation.edited.has(key) || (scope && validation.submitted.has(scope.path))) {
           fieldErrors.set(node, error);
           if (fields.length > firstField) fields[firstField].error = error;
         }
@@ -141,7 +179,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
     return node;
   }
 
-  return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors };
+  return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors, dismissals, tables };
 }
 
 function inputFields(

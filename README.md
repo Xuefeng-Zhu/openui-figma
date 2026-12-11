@@ -32,8 +32,8 @@ Acquisition dashboard** to stream a sample without an API key.
   Mixed child arrays render strings, numbers and booleans as editable text, including nested arrays.
 - Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
   layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
-  Failed or cancelled streams keep their partial source in the panel and restore the previous
-  interactive canvas when one exists. A first stream can leave an inert preview.
+  A replacement preview builds beside the committed canvas. Failed or cancelled streams discard
+  the preview and keep the partial source in the panel.
   Tabs show the first panel during streaming and retain all panels for later selection.
 - Plugin panel: OpenAI-compatible endpoint settings (stored in Figma client storage), streaming chat with
   cancel, four offline example replays that need no API key, paste-and-render of OpenUI Lang source.
@@ -41,6 +41,8 @@ Acquisition dashboard** to stream a sample without an API key.
   (`@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, custom actions); `$state` and form fields are editable
   from the panel; all nine form validation rules with inline errors; Query/Mutation loading, error and retry.
   Selecting a follow-up suggestion sends its text with the current form values.
+  Select an EditableTable cell to edit it in **Canvas state**, then select **Save Changes** or
+  **Reset** on the table. A modal opens from its binding and has a **Close dialog** layer.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
   An unusable replacement leaves the previous canvas active and keeps the draft and diagnostics in the panel.
 - The panel shows parser, runtime, and component builder diagnostics. A builder failure keeps its

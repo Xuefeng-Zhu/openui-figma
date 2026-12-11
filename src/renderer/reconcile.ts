@@ -1,5 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
-import type { ImageFills } from "./images";
+import { imageIdKey, type ImageFills } from "./images";
 import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
@@ -110,7 +110,7 @@ function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
       if (view.image) {
         images.paint(node, view.image, view.fill);
       } else {
-        node.setPluginData("imageSource", "");
+        node.setPluginData(imageIdKey, "");
         node.setPluginData("imageAlt", "");
       }
     }
@@ -133,6 +133,7 @@ interface ReconcileContext {
   images: ImageFills;
   loadImages: boolean;
   actions: Map<string, Activation>;
+  created: NativeNode[];
 }
 
 export function reconcile(
@@ -142,7 +143,7 @@ export function reconcile(
   views: View[],
   background?: RGB,
 ): Map<string, Mounted> {
-  const { api, images, loadImages, actions } = context;
+  const { api, images, loadImages, actions, created } = context;
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
   for (const view of views) {
@@ -171,6 +172,7 @@ export function reconcile(
     } else if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
       if (mounted && !mounted.node.removed) mounted.node.remove();
       mounted = { node: create(api, view), children: new Map() };
+      created.push(mounted.node);
     }
     const index = next.size;
     if (parent.children[start + index]?.id !== mounted.node.id) {

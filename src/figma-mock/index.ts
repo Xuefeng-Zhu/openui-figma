@@ -5,6 +5,8 @@ import type {
 
 const defaultFont: FontName = { family: "Inter", style: "Regular" };
 const fontKey = ({ family, style }: FontName) => `${family}/${style}`;
+const pluginId = "1513361549067310042";
+const pluginDataEncoder = new TextEncoder();
 
 type MockParent = MockFrame | MockPage;
 type MockScene = MockFrame | MockText | MockRectangle | MockEllipse | MockVector | MockLine;
@@ -25,6 +27,9 @@ class MockNode {
   }
 
   setPluginData(key: string, value: string): void {
+    if (value && pluginDataEncoder.encode(pluginId + key + value).byteLength > 100_000) {
+      throw new Error("Plugin data entries cannot exceed 100 kB");
+    }
     if (value) this.pluginData.set(key, value);
     else this.pluginData.delete(key);
   }

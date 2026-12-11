@@ -1,5 +1,6 @@
-import { ACTION_STEPS, mergeStatements, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { ACTION_STEPS, mergeStatements, split, tokenize, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
+import type { TableDraft } from "./editable-table";
 import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
@@ -25,6 +26,21 @@ function toolActivity(result: ParseResult | null, view: RendererView): ToolActiv
 
 type PatchResult = { status: "unchanged" | "applied" } | { status: "rejected"; errors: OpenUIError[] };
 
+const [openParen, nullLiteral, closeParen] = tokenize("(null)");
+
+function explicitlyDeletes(patch: string, entry: string): boolean {
+  const statement = split(tokenize(mergeStatements("", patch))).reverse().find(({ id }) => id === entry);
+  if (!statement) return false;
+  const { tokens } = statement;
+  let first = 0;
+  let last = tokens.length - 1;
+  while (first < last && tokens[first].t === openParen.t && tokens[last].t === closeParen.t) {
+    first++;
+    last--;
+  }
+  return first === last && tokens[first]?.t === nullLiteral.t;
+}
+
 function canRenderAfterQuery(expression: ParseResult["rootExpression"]): boolean {
   let readsQuery = false;
   let hasComponent = false;
@@ -43,6 +59,8 @@ export class InteractiveProgram {
   private errors: OpenUIError[] = [];
   private readonly validation: FormValidation = { edited: new Set(), submitted: new Set() };
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
+  private readonly dismissals = new Map<string, { timer: ReturnType<typeof setTimeout>; dismiss: () => void }>();
+  private readonly tableDrafts = new Map<string, TableDraft>();
 
   constructor(
     readonly id: number, private currentSource: string, onAction: (event: ActionEvent, source: string) => void,
@@ -64,7 +82,12 @@ export class InteractiveProgram {
     const merged = mergeStatements(base, patch);
     if (merged === base) return { status: "unchanged" };
     const { root, result, errors } = evaluateProgram(merged, this.library.toSpec(), this.library.getFunctionImplementations());
-    if (!root && !canRenderAfterQuery(result.rootExpression)) {
+    // The merger also interprets some malformed expressions as null. Require an explicit deletion
+    // before accepting an empty view in place of the committed entry.
+    const missingEntry = !merged || (errors.length === 1 && errors[0].code === "no-root" && !errors[0].statementId);
+    const entry = this.runtime.getParseResult()?.root?.statementId ?? "root";
+    const deleted = missingEntry && explicitlyDeletes(patch, entry);
+    if (!root && !deleted && !canRenderAfterQuery(result.rootExpression)) {
       // A dynamic root may depend on live edits that the defaults-only preview cannot see.
       if (!result.rootExpression || !this.runtime.render(merged, false).tree.root) {
         if (result.rootExpression) this.runtime.render(this.source, false);
@@ -83,8 +106,31 @@ export class InteractiveProgram {
 
   dispose() {
     this.mounted = false;
+    this.updateDismissals();
     this.unsubscribe?.();
     this.runtime.unmount();
+  }
+
+  private updateDismissals(next: ReadonlyMap<string, () => void> = new Map()) {
+    for (const [id, entry] of this.dismissals) {
+      if (!next.has(id)) {
+        clearTimeout(entry.timer);
+        this.dismissals.delete(id);
+      }
+    }
+    for (const [id, dismiss] of next) {
+      const entry = this.dismissals.get(id);
+      if (entry) {
+        entry.dismiss = dismiss;
+        continue;
+      }
+      const timer = setTimeout(() => {
+        const active = this.dismissals.get(id);
+        this.dismissals.delete(id);
+        active?.dismiss();
+      }, 3000);
+      this.dismissals.set(id, { timer, dismiss });
+    }
   }
 
   render() {
@@ -93,7 +139,8 @@ export class InteractiveProgram {
     const { tree: { root }, view } = this.runtime.render(this.source, false);
     this.runtime.commit();
     this.currentView = view;
-    const display = root && prepareInteractions(root, view, this.validation);
+    const display = root && prepareInteractions(root, view, this.validation, this.tableDrafts);
+    this.updateDismissals(display ? display.dismissals : undefined);
     this.edits = display?.edits ?? new Map();
     const parsed = this.runtime.getParseResult();
     const tools = toolActivity(parsed, view);
@@ -104,7 +151,7 @@ export class InteractiveProgram {
     return {
       waitingForRoot,
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
-      state: view.store.getSnapshot(), errors, tools,
+      tables: display?.tables, state: view.store.getSnapshot(), errors, tools,
     };
   }
 
