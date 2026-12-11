@@ -1,9 +1,8 @@
-import { ACTION_STEPS, mergeStatements, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { ACTION_STEPS, mergeStatements, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
-import { evaluateProgram } from "./language";
 import type { FieldValue, ToolActivity } from "./protocol";
 
 function toolActivity(result: ParseResult | null, view: RendererView): ToolActivity[] {
@@ -23,18 +22,6 @@ function toolActivity(result: ParseResult | null, view: RendererView): ToolActiv
   return activity;
 }
 
-type PatchResult = { status: "unchanged" | "applied" } | { status: "rejected"; errors: OpenUIError[] };
-
-function canRenderAfterQuery(expression: ParseResult["rootExpression"]): boolean {
-  let readsQuery = false;
-  let hasComponent = false;
-  if (expression) walkAST(expression, (node) => {
-    if (node.k === "RuntimeRef" && node.refType === "query") readsQuery = true;
-    if (node.k === "Comp" && node.mappedProps) hasComponent = true;
-  });
-  return readsQuery && hasComponent;
-}
-
 export class InteractiveProgram {
   private readonly runtime;
   private currentView?: RendererView;
@@ -46,7 +33,7 @@ export class InteractiveProgram {
 
   constructor(
     readonly id: number, private currentSource: string, onAction: (event: ActionEvent, source: string) => void,
-    private readonly library = new FigmaLibrary(),
+    library = new FigmaLibrary(),
   ) {
     this.runtime = createRendererRuntime({
       library: library.toRuntimeLibrary(),
@@ -59,20 +46,12 @@ export class InteractiveProgram {
     return this.currentSource;
   }
 
-  applyPatch(patch: string): PatchResult {
+  applyPatch(patch: string): boolean {
     const base = mergeStatements("", this.currentSource);
     const merged = mergeStatements(base, patch);
-    if (merged === base) return { status: "unchanged" };
-    const { root, result, errors } = evaluateProgram(merged, this.library.toSpec(), this.library.getFunctionImplementations());
-    if (!root && !canRenderAfterQuery(result.rootExpression)) {
-      // A dynamic root may depend on live edits that the defaults-only preview cannot see.
-      if (!result.rootExpression || !this.runtime.render(merged, false).tree.root) {
-        if (result.rootExpression) this.runtime.render(this.source, false);
-        return { status: "rejected", errors };
-      }
-    }
+    if (merged === base) return false;
     this.currentSource = merged;
-    return { status: "applied" };
+    return true;
   }
 
   mount(onChange: () => void) {
@@ -97,14 +76,10 @@ export class InteractiveProgram {
     this.edits = display?.edits ?? new Map();
     const parsed = this.runtime.getParseResult();
     const tools = toolActivity(parsed, view);
-    const waitingForRoot = !root && canRenderAfterQuery(parsed?.rootExpression) && tools.some(({ kind }) => kind === "Query");
-    const errors = waitingForRoot
-      ? this.errors.filter(({ source, code }) => source !== "runtime" || code !== "no-root")
-      : this.errors;
     return {
-      waitingForRoot,
+      waitingForRoot: !!parsed?.rootExpression && tools.some(({ kind }) => kind === "Query"),
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
-      state: view.store.getSnapshot(), errors, tools,
+      state: view.store.getSnapshot(), errors: this.errors, tools,
     };
   }
 

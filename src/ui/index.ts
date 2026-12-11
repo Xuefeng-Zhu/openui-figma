@@ -1,10 +1,8 @@
 import type { ToolSpec } from "@openuidev/lang-core";
 import type { FigmaLibrarySpec } from "../figma-library";
-import { pluginLibrary } from "../plugin-config";
 import { promptForLibrary } from "../prompt";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
-import { loadImage } from "./images";
 import { recordings } from "./recordings";
 import { replayTokens } from "./replay";
 import { statePanel } from "./state";
@@ -56,7 +54,7 @@ const exampleButtons = recordings.map((recording) => {
 });
 let canvasSession: number | null = null;
 let canvasSource: string | undefined;
-let librarySpec: FigmaLibrarySpec = pluginLibrary.toSpec();
+let librarySpec: FigmaLibrarySpec | undefined;
 let toolSpecs: ToolSpec[] = [];
 let active: AbortController | undefined;
 let sequence = 0;
@@ -114,10 +112,8 @@ async function play(label: string, tokens: (signal: AbortSignal) => AsyncIterabl
   status(label);
   updateControls();
   const result = await streamProgram(id, theme.value === "dark" ? "dark" : "light",
-    tokens(controller.signal), controller, send, { spec: librarySpec, functions: pluginLibrary.getFunctionImplementations(), patchSession });
-  if (result.source && (patchSession === undefined || (!result.error && !controller.signal.aborted))) {
-    source.value = result.source;
-  }
+    tokens(controller.signal), controller, send, { spec: librarySpec, patchSession });
+  if (result.source && patchSession === undefined) source.value = result.source;
   if (result.error || controller.signal.aborted) {
     terminalSequence = id;
     status(result.error ?? "Stream cancelled.", !!result.error);
@@ -216,9 +212,7 @@ detach.addEventListener("click", () => canvasCommand("detach"));
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const message = event.data?.pluginMessage as PluginMessage | undefined;
-  if (message?.type === "load-image") {
-    void loadImage(message.source).then((bytes) => send({ type: "image-result", source: message.source, bytes }));
-  } else if (message?.type === "library") {
+  if (message?.type === "library") {
     librarySpec = message.spec;
     toolSpecs = message.tools;
   } else if (message?.type === "settings") {

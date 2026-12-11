@@ -3,25 +3,19 @@ import {
   type EvaluationContext, type OpenUIError, type ParseResult,
 } from "@openuidev/lang-core";
 import { defaultLibrarySpec } from "./default-library";
-import { libraryFromDescription, type FunctionImplementations, type LibraryDescription } from "./library";
+import { libraryFromDescription, type LibraryDescription } from "./library";
 
 const defaultLibrary = libraryFromDescription(defaultLibrarySpec, false);
 type PreviewLibrary = typeof defaultLibrary;
 
 const schema = defaultLibrary.toJSONSchema();
 const parse = createParser(schema, defaultLibrary.root);
-function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?: OpenUIError[]) {
+function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors: OpenUIError[]) {
   const store = createStore();
   store.initialize(result.stateDeclarations, {});
   const queries = new Map(result.queryStatements.map((query) => [query.statementId, query]));
   const mutations = new Set(result.mutationStatements.map((mutation) => mutation.statementId));
   const resolving = new Set<string>();
-  const schema = library.toJSONSchema();
-  const functions: NonNullable<EvaluationContext["functions"]> = {};
-  for (const [name, { fn }] of Object.entries(library.functions ?? {})) {
-    const definition = schema.functions?.[name];
-    if (definition) functions[name] = { ...definition, fn };
-  }
 
   const ctx: EvaluationContext = {
     getState: (key) => store.get(key) ?? null,
@@ -36,31 +30,30 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?:
         resolving.delete(id);
       }
     },
-    actions: schema.actions,
-    functions,
+    actions: library.toJSONSchema().actions,
   };
 
   return evaluateRoot(result, { ctx, library, store, errors });
 }
 
-function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
+function snapshot(result: ParseResult, library: PreviewLibrary) {
   const errors = enrichErrors(result.meta.errors, library.toJSONSchema(), Object.keys(library.components));
-  const root = evaluateSnapshot(result, library, streaming ? undefined : errors);
+  const root = evaluateSnapshot(result, library, errors);
   return { root, result, errors };
 }
 
-export function evaluateProgram(source: string, spec?: LibraryDescription, functions?: FunctionImplementations) {
-  const library = spec ? libraryFromDescription(spec, false, functions) : defaultLibrary;
+export function evaluateProgram(source: string, spec?: LibraryDescription) {
+  const library = spec ? libraryFromDescription(spec, false) : defaultLibrary;
   const parser = spec ? createParser(library.toJSONSchema(), library.root) : parse;
   return snapshot(parser.parse(source), library);
 }
 
-export function createProgramStream(spec?: LibraryDescription, functions?: FunctionImplementations) {
-  const library = spec ? libraryFromDescription(spec, false, functions) : defaultLibrary;
+export function createProgramStream(spec?: LibraryDescription) {
+  const library = spec ? libraryFromDescription(spec, false) : defaultLibrary;
   const parser = createStreamingParser(library.toJSONSchema(), library.root);
   return {
     push(chunk: string) {
-      return snapshot(parser.push(chunk), library, true);
+      return snapshot(parser.push(chunk), library);
     },
     end() {
       return snapshot(parser.getResult(true), library);

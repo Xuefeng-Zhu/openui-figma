@@ -1,6 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
-import type { ImageFills } from "./images";
-import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
+import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
 interface Mounted {
@@ -26,9 +25,26 @@ export function loadFonts(api: FigmaAPI): Promise<void> {
   return pending;
 }
 
+// Transparent PNG used as the editable image fill until an actual image is supplied.
+const placeholderPng = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+  0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+  0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0, 1, 122, 94, 171, 63,
+  0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+]);
+const imageHashes = new WeakMap<FigmaAPI, string>();
+
+function imageHash(api: FigmaAPI): string {
+  const cached = imageHashes.get(api);
+  if (cached) return cached;
+  const { hash } = api.createImage(placeholderPng);
+  imageHashes.set(api, hash);
+  return hash;
+}
+
 const nodeTypes = { frame: "FRAME", text: "TEXT", rect: "RECTANGLE", ellipse: "ELLIPSE", vector: "VECTOR" };
 
-function create(api: FigmaAPI, view: PaintedLayer): NativeNode {
+function create(api: FigmaAPI, view: View): NativeNode {
   switch (view.kind) {
     case "frame": return api.createFrame();
     case "text": return api.createText();
@@ -46,6 +62,7 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   }
   node.layoutMode = layout;
   node.clipsContent = style.clip ?? false;
+  node.visible = style.visible ?? true;
   node.fills = style.fill ? [solid(style.fill)] : [];
   node.strokes = style.stroke ? [solid(style.stroke)] : [];
   node.cornerRadius = style.radius ?? 0;
@@ -70,12 +87,11 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   node.counterAxisSizingMode = (horizontal ? style.height : style.width) === undefined ? "AUTO" : "FIXED";
 }
 
-function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
+function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
   const { node } = mounted;
   const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
   if (mounted.signature === signature) return;
   node.name = view.name;
-  node.visible = view.visible ?? (view.kind === "frame" ? view.style.visible : undefined) ?? true;
   node.setPluginData(descriptionKey, view.description ?? "");
   if (node.type === "FRAME" && view.kind === "frame") {
     node.setPluginData(statementKey, view.statementId ?? "");
@@ -108,7 +124,10 @@ function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
     } else if (node.type === "RECTANGLE" && view.kind === "rect") {
       node.cornerRadius = view.radius ?? 0;
       if (view.image) {
-        images.paint(node, view.image, view.fill);
+        const { src, alt } = view.image;
+        node.fills = [...(view.fill ? [solid(view.fill)] : []), { type: "IMAGE", imageHash: imageHash(api), scaleMode: "FILL" }];
+        node.setPluginData("imageSource", src);
+        node.setPluginData("imageAlt", alt);
       } else {
         node.setPluginData("imageSource", "");
         node.setPluginData("imageAlt", "");
@@ -128,21 +147,14 @@ function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
   mounted.signature = signature;
 }
 
-interface ReconcileContext {
-  api: FigmaAPI;
-  images: ImageFills;
-  loadImages: boolean;
-  actions: Map<string, Activation>;
-}
-
 export function reconcile(
-  context: ReconcileContext,
+  api: FigmaAPI,
   parent: Parent,
   previous: Map<string, Mounted>,
   views: View[],
+  actions?: Map<string, Activation>,
   background?: RGB,
 ): Map<string, Mounted> {
-  const { api, images, loadImages, actions } = context;
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
   for (const view of views) {
@@ -151,6 +163,7 @@ export function reconcile(
     order.set(JSON.stringify([view.key, occurrence]), view);
   }
 
+  const entries = [...order.entries()];
   // Leave unrelated page content in place.
   let start = 0;
   if (parent.type === "PAGE") {
@@ -160,33 +173,22 @@ export function reconcile(
   }
 
   const next = new Map<string, Mounted>();
-  for (const [key, view] of order) {
+  entries.forEach(([key, view], index) => {
     let mounted = previous.get(key);
-    if (view.kind === "retain") {
-      if (!mounted || mounted.node.removed) continue;
-      if (view.visible !== undefined && view.visible !== mounted.node.visible) {
-        mounted.node.visible = view.visible;
-        mounted.signature = undefined;
-      }
-    } else if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
+    if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
       if (mounted && !mounted.node.removed) mounted.node.remove();
       mounted = { node: create(api, view), children: new Map() };
     }
-    const index = next.size;
     if (parent.children[start + index]?.id !== mounted.node.id) {
       parent.insertChild(start + index, mounted.node);
     }
-    if (view.kind !== "retain") {
-      applyStyle(images, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
-      if (mounted.node.type === "FRAME" && view.kind === "frame") {
-        if (view.activate) actions.set(mounted.node.id, view.activate);
-        mounted.children = reconcile(context, mounted.node, mounted.children, view.children, view.style.fill ?? background);
-      } else if (loadImages && mounted.node.type === "RECTANGLE" && view.kind === "rect" && view.image) {
-        images.load(mounted.node, view.image.src);
-      }
+    applyStyle(api, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
+    if (mounted.node.type === "FRAME" && view.kind === "frame") {
+      if (view.activate) actions?.set(mounted.node.id, view.activate);
+      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions, view.style.fill ?? background);
     }
     next.set(key, mounted);
-  }
+  });
   for (const [key, mounted] of previous) {
     if (!next.has(key) && !mounted.node.removed) mounted.node.remove();
   }

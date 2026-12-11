@@ -5,7 +5,6 @@ import { InteractiveProgram } from "./interactive-program";
 import { pluginLibrary } from "./plugin-config";
 import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
-import { ImageFills } from "./renderer/images";
 import type { Activation, Theme } from "./renderer/view";
 
 interface Surface {
@@ -18,7 +17,6 @@ interface Surface {
 }
 
 const api: FigmaAPI = figma;
-const images = new ImageFills(api, (source) => post({ type: "load-image", source }));
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
 let stream: { id: number; page: NativePage; theme: Theme; patchSession?: number; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
@@ -45,7 +43,7 @@ function enqueue(task: () => void | Promise<void>, id?: number) {
 function surfaceFor(page: NativePage) {
   let surface = pages.get(page.id);
   if (!surface) {
-    surface = { renderer: new FigmaRenderer(api, page, pluginLibrary, images), theme: "light" };
+    surface = { renderer: new FigmaRenderer(api, page, pluginLibrary), theme: "light" };
     pages.set(page.id, surface);
   }
   return surface;
@@ -108,7 +106,6 @@ function renderOptions(theme: Theme, program: InteractiveProgram, view: ReturnTy
   return {
     theme, actions: view.actions, fieldErrors: view.fieldErrors, tools: view.tools,
     retryTool: (statement: string) => program.retryTool(statement),
-    onError: (error: OpenUIError) => { view.errors = [...view.errors, error]; },
   };
 }
 
@@ -144,6 +141,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   const program = new InteractiveProgram(++nextSession, source, (event, currentSource) => handleAction(currentSource, event), pluginLibrary);
   program.mount(() => { if (surface) scheduleUpdate(page, surface, program); });
   const view = program.render();
+  const detail = view.errors[0]?.message;
   if (!view.root && !view.waitingForRoot) {
     program.dispose();
     if (showedPreview) {
@@ -153,7 +151,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
     }
     surfaceFor(page).rejectedDiagnostics = view.errors;
     if (page.id === figma.currentPage.id) publishState();
-    report(view.errors[0]?.message || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
+    report(detail || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
     return;
   }
 
@@ -194,7 +192,6 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   }
   scheduleUpdate(page, surface, program);
   const count = view.errors.length;
-  const detail = view.errors[0]?.message;
   const success = newPage ? "Rendered on a new OpenUI page." :
     origin ? "Rendered at the selection." : "Rendered on the current page.";
   report(detail ? `Rendered with ${count} issue${count === 1 ? "" : "s"}. ${detail}` : success, !!detail, id);
@@ -208,15 +205,7 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
     report("Render a program on this page before applying a patch.", true, id);
     return;
   }
-  const result = program.applyPatch(source);
-  if (result.status === "rejected") {
-    surface.rejectedDiagnostics = result.errors;
-    if (id !== undefined) await redraw(page, surface, program);
-    else if (figma.currentPage.id === page.id) publishState();
-    report(result.errors[0]?.message ?? "The patch leaves no component to render.", true, id);
-    return;
-  }
-  if (result.status === "unchanged") {
+  if (!program.applyPatch(source)) {
     if (id !== undefined) await redraw(page, surface, program);
     report("The patch contains no changes to apply.", false, id);
     return;
@@ -294,9 +283,6 @@ figma.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
   return enqueue(async () => {
     switch (message.type) {
-      case "image-result":
-        images.receive(message.source, message.bytes);
-        break;
       case "get-settings": {
         const saved: unknown = await figma.clientStorage.getAsync(settingsKey);
         post({ type: "library", spec: pluginLibrary.toSpec(), tools: pluginLibrary.getToolSpecs() });
@@ -355,16 +341,13 @@ figma.ui.onmessage = (message: unknown) => {
       case "stream-preview": {
         if (!stream || stream.id !== message.id || stream.patchSession !== undefined) break;
         const { page, theme } = stream;
-        stream.diagnostics = [...(message.diagnostics ?? [])];
-        if (message.root) {
-          const canvas = await surfaceFor(page).renderer.render(message.root, {
-            theme, streaming: true, onError: (error) => stream?.diagnostics.push(error),
-          });
-          if (canvas) canvas.setPluginData(canvasKey, "1");
-          if (canvas && !stream.showedPreview && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
-          stream.showedPreview = true;
-        }
+        stream.diagnostics = message.diagnostics ?? [];
         if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: stream.diagnostics });
+        if (!message.root) break;
+        const canvas = await surfaceFor(page).renderer.render(message.root, { theme, streaming: true });
+        if (canvas) canvas.setPluginData(canvasKey, "1");
+        if (canvas && !stream.showedPreview && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
+        stream.showedPreview = true;
         break;
       }
       case "stream-end": {
@@ -372,15 +355,14 @@ figma.ui.onmessage = (message: unknown) => {
         const { page, theme, showedPreview, patchSession } = stream;
         stream = undefined;
         try {
-          if (message.outcome !== "complete") {
-            await resumeSurface(page);
-          } else if (patchSession !== undefined) {
-            await applyPatch(page, patchSession, message.source, message.id);
+          if (patchSession !== undefined) {
+            if (message.outcome === "complete") await applyPatch(page, patchSession, message.source, message.id);
+            else await resumeSurface(page);
           } else if (message.source.trim()) {
             await renderSource(page, message.source, theme, { id: message.id, showedPreview });
           } else {
             await resumeSurface(page);
-            report("The endpoint returned no OpenUI program.", true, message.id);
+            if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);
           }
         } finally {
           post({ type: "stream-finished", id: message.id });

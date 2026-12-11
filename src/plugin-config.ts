@@ -1,4 +1,4 @@
 import { FigmaLibrary } from "./figma-library";
 
-// Both bundles load these registrations. Functions run in previews and on the live canvas.
+// Register components and actions here before building the plugin.
 export const pluginLibrary = new FigmaLibrary();

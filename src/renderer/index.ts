@@ -2,12 +2,11 @@ import type { ElementNode } from "@openuidev/lang-core";
 import type { FigmaAPI, NativeFrame, NativePage } from "../figma-api";
 import type { FigmaLibrary } from "../figma-library";
 import { componentView, type ComponentOptions } from "./components";
-import { ImageFills } from "./images";
 import { loadFonts, reconcile } from "./reconcile";
 import type { ToolActivity } from "../protocol";
 import { frame, label, resolvePalette, type Activation, type Theme, type ThemeTokens } from "./view";
 
-export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors" | "onError"> {
+export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors"> {
   theme?: Theme;
   tokens?: ThemeTokens;
   streaming?: boolean;
@@ -24,7 +23,6 @@ export class FigmaRenderer {
     private readonly api: FigmaAPI,
     private readonly page: NativePage = api.currentPage,
     private readonly library?: FigmaLibrary,
-    private readonly images = new ImageFills(api),
   ) {}
 
   get canvas(): NativeFrame | null {
@@ -64,10 +62,7 @@ export class FigmaRenderer {
         },
       ] : [];
       this.activations.clear();
-      this.layers = reconcile(
-        { api: this.api, images: this.images, loadImages: !streaming, actions: this.activations },
-        this.page, this.layers, views,
-      );
+      this.layers = reconcile(this.api, this.page, this.layers, views, this.activations);
       return this.canvas;
     });
     this.pending = update.then(() => undefined, () => undefined);
