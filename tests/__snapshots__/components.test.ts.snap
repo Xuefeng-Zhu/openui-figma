@@ -440,7 +440,7 @@ exports[`ListItem 1`] = `
 "FRAME "OpenUI" openuiDescription="Generated OpenUI canvas" fill=#eef1f6 radius=16 VERTICAL hugxhug padding=24,24 gap=8
   FRAME "ListItem · root · Oak" openuiDescription="Oak" statementId="root" HORIZONTAL hugxhug gap=8 align=CENTER/MIN
     FRAME "Image fill" VERTICAL hugxhug gap=5
-      RECTANGLE "Image" imageSource="https://example.org/oak.jpg" fill=#e9eef5,IMAGE radius=9 34x34
+      RECTANGLE "Image · Oak" imageAlt="Oak" imageSource="https://example.org/oak.jpg" openuiDescription="Oak" fill=#e9eef5,IMAGE radius=9 34x34
     FRAME "Copy" VERTICAL hugxhug gap=4
       TEXT "title · Oak" openuiDescription="Oak" fill=#19263b Inter/Bold 14px "Oak"
       TEXT "subtitle · North park" openuiDescription="North park" fill=#536782 Inter/Regular 12px "North park"
@@ -816,7 +816,7 @@ exports[`Tabs 1`] = `
         TEXT "Text · Summary" openuiDescription="Summary" fill=#19263b Inter/Regular 14px "Summary"
     FRAME "TabItem · root.2 · Details" openuiDescription="Details" statementId="root" fill=#f8fafc stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=9,9 gap=10
       TEXT "trigger · Details" openuiDescription="Details" fill=#536782 Inter/Bold 14px "Details"
-      FRAME "TextContent · root.3" openuiDescription="Details" statementId="root" VERTICAL hugxhug gap=5
+      FRAME "TextContent · root.3" openuiDescription="Details" statementId="root" hidden VERTICAL hugxhug gap=5
         TEXT "Text · Details" openuiDescription="Details" fill=#19263b Inter/Regular 14px "Details""
 `;
 

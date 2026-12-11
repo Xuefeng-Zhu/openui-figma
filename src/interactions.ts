@@ -58,11 +58,12 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
         }
         return view.triggerAction(text(raw.label ?? raw.title ?? raw.name ?? raw.text), form, action ?? undefined);
       });
+    } else if (typeName === "FollowUpItem") {
+      actions.set(node, () => view.triggerAction(text(props.text), form));
     } else if (typeName === "Tabs") {
       const items = elements(props.items);
       const key = `Tabs/${value.statementId ?? value.componentId ?? path}`;
-      const selected = text(view.store.get(key), text(items[0]?.props.value));
-      props.activeTab = selected;
+      props.activeTab = view.store.get(key);
       for (const item of items) {
         if (typeof item.props.value === "string") {
           actions.set(item, () => view.store.set(key, item.props.value));

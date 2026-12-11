@@ -5,6 +5,7 @@ import { FigmaMock, type MockFrame } from "../src/figma-mock";
 import { promptForLibrary } from "../src/prompt";
 import type { PanelMessage, PluginMessage } from "../src/protocol";
 import { recordings } from "../src/ui/recordings";
+import { streamProgram } from "../src/ui/stream";
 import { serialize } from "./serialize";
 
 type CanvasState = Extract<PluginMessage, { type: "canvas-state" }>;
@@ -105,8 +106,14 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
     'follow = Button("Explain", Action([@ToAssistant("Explain the changes", {item: "report"})]))',
     'link = Button("Open docs", Action([@OpenUrl("https://example.com/docs")]))',
   ].join("\n");
-  await send({ type: "render", source, theme: "dark" });
+  await send({ type: "stream-start", id: 1, theme: "dark" });
+  await send({ type: "stream-preview", id: 1, root: createProgramStream().push(source).root });
   const [intro, details] = [layer(canvas(), "intro"), layer(canvas(), "details")];
+  expect(intro.visible).toBe(true);
+  expect(details.visible).toBe(false);
+  await send({ type: "stream-end", id: 1, source, outcome: "complete" });
+  expect(layer(canvas(), "intro")).toBe(intro);
+  expect(layer(canvas(), "details")).toBe(details);
   expect(intro.visible).toBe(true);
   expect(details.visible).toBe(false);
   await select(layer(canvas(), "second"));
@@ -124,6 +131,25 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
   expect(figma.openedUrls).toEqual(["https://example.com/docs"]);
   await select(layer(canvas(), "link"), layer(canvas(), "follow"));
   expect(figma.openedUrls).toHaveLength(1);
+});
+
+test("selecting a follow-up emits its text and current form values once", async () => {
+  const { send, select, events, state, canvas } = await plugin();
+  const source = `root = Form("survey", Buttons([FollowUpBlock([suggestion])]), [FormControl("Note", Input("note"))])
+suggestion = FollowUpItem("Explain the results")`;
+  await send({ type: "render", source, theme: "light" });
+  const { session, fields: [note] } = state();
+  await send({ type: "edit-field", session: session!, field: note.id, value: "Show regional results" });
+  const suggestion = layer(canvas(), "suggestion");
+  await select(suggestion);
+  await select(suggestion.children[0]);
+  expect(events.filter((message) => message.type === "to-assistant")).toEqual([{
+    type: "to-assistant",
+    action: {
+      source, text: "Explain the results", context: undefined,
+      formState: { survey: { note: { componentType: "input", value: "Show regional results" } } },
+    },
+  }]);
 });
 
 test("renders at the selection bounds and renders on a new page without affecting the original page", async () => {
@@ -275,6 +301,97 @@ submit = Button("Record", Action([@RecordResult(42)]))`;
   }));
 });
 
+test("registered functions run in preview and report runtime diagnostics when the stream completes", async () => {
+  const { send, events, canvas } = await plugin((library) => library.registerFunction("Upper", {
+    signature: "Upper(value: string) → string",
+    description: "Convert text to uppercase.",
+    params: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+    returns: { type: "string" },
+    fn: ({ value }) => {
+      if (value === "explode") throw new Error("Upper is unavailable");
+      return String(value).toUpperCase();
+    },
+  }));
+  const { pluginLibrary } = await import("../src/plugin-config");
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  expect(promptForLibrary(spec)).toContain("@Upper(value: string) → string");
+  const source = `$value = 42
+root = Stack([good, wrong, broken])
+good = TextContent(@Upper("preview and live"))
+wrong = TextContent("Typed " + @Upper($value))
+broken = TextContent("Thrown " + @Upper("explode"))
+`;
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => { release = resolve; });
+  async function* tokens() {
+    yield source;
+    await paused;
+  }
+  const messages: PanelMessage[] = [];
+  const replay = streamProgram(15, "light", tokens(), new AbortController(), (message) => messages.push(message),
+    { spec, functions: pluginLibrary.getFunctionImplementations() });
+  const expected = [
+    expect.objectContaining({ code: "runtime-error", statementId: "wrong", message: expect.stringMatching(/expects string.*number/) }),
+    expect.objectContaining({ code: "runtime-error", statementId: "broken", message: expect.stringContaining("@Upper threw: Upper is unavailable") }),
+  ];
+  try {
+    await vi.waitFor(() => expect(messages.some(({ type }) => type === "stream-preview")).toBe(true));
+    for (const message of messages.splice(0)) await send(message);
+    expect(serialize([layer(canvas(), "good")])).toContain("PREVIEW AND LIVE");
+    expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
+  } finally {
+    release();
+    await replay;
+  }
+  for (const message of messages) await send(message);
+  expect(serialize([layer(canvas(), "good")])).toContain("PREVIEW AND LIVE");
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: expected });
+});
+
+test("a builder failure retains its native layers while siblings update and the panel reports the component", async () => {
+  const { send, events, canvas, state } = await plugin((library) => library.registerComponent("Fragile", {
+    signature: "Fragile(text: string)",
+    description: "A test component with a recoverable builder failure.",
+    schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    builder: ({ name, caption, render }) => {
+      if (name("text") === "Throw") throw new Error("Builder failed");
+      return render(caption("text"));
+    },
+  }));
+  const source = (value: string, label: string) => `root = Stack([fragile, sibling])
+fragile = Fragile("${value}")
+sibling = TextContent("${label}")
+`;
+  await send({ type: "render", source: source("Last good", "Before"), theme: "light" });
+  const fragile = layer(canvas(), "fragile");
+  const caption = fragile.children[0];
+  const sibling = layer(canvas(), "sibling");
+  const expected = {
+    source: "runtime", code: "render-error", component: "Fragile", statementId: "fragile",
+    message: "Component Fragile render failed: Builder failed",
+  };
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  const failed = source("Throw", "During failure");
+  await send({ type: "stream-start", id: 18, theme: "light" });
+  await send({ type: "stream-preview", id: 18, root: createProgramStream(spec).push(failed).root });
+  expect(events.at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
+  expect(serialize([sibling])).toContain("During failure");
+  expect(layer(canvas(), "fragile")).toBe(fragile);
+  expect(fragile.children[0]).toBe(caption);
+  await send({ type: "stream-end", id: 18, source: failed, outcome: "complete" });
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
+  expect(layer(canvas(), "sibling")).toBe(sibling);
+  expect(serialize([fragile])).toContain("Last good");
+
+  await send({ type: "apply-patch", session: state().session!, source: 'fragile = Fragile("Recovered")' });
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
+  expect(layer(canvas(), "fragile")).toBe(fragile);
+  expect(fragile.children[0]).toBe(caption);
+  expect(serialize([fragile])).toContain("Recovered");
+});
+
 test("the panel receives diagnostic codes, statement IDs and hints during previews and after finalization", async () => {
   const { send, events, canvas } = await plugin();
   const source = 'root = Stack([valid, wrong])\nvalid = TextContent("Retained")\nwrong = BadWidget()';
@@ -341,6 +458,39 @@ test("all nine field rules block the current form and show errors on canvas and 
   await select();
   await select(submit);
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant" }));
+});
+
+test.each(["failed", "cancelled"] as const)("a %s stream never invokes tools from the partial program", async (outcome) => {
+  const load = vi.fn(async () => 72);
+  const { send, events, figma, canvas, state, select } = await plugin((library) => library.setToolProvider({ load }));
+  const partial = `root = Stack([summary, retry])
+data = Query("load", {}, 0)
+summary = TextContent("Read " + data)
+retry = Button("Load", Action([@Run(data)]))`;
+  const { root } = createProgramStream().push(partial);
+
+  async function stopStream(id: number) {
+    await send({ type: "stream-start", id, theme: "light" });
+    await send({ type: "stream-preview", id, root });
+    expect(serialize(figma.currentPage.children)).toContain("Read 0");
+    await send({ type: "stream-end", id, source: partial, outcome });
+    expect(events).toContainEqual({ type: "stream-finished", id });
+    expect(load).not.toHaveBeenCalled();
+  }
+
+  await stopStream(1);
+  expect(state().session).toBeNull();
+  await select(layer(canvas(), "retry"));
+  expect(load).not.toHaveBeenCalled();
+  expect(serialize(figma.currentPage.children)).toContain("Read 0");
+
+  const committed = 'root = TextContent("Committed")';
+  await send({ type: "render", theme: "dark", source: committed });
+  const session = state().session;
+  expect(session).not.toBeNull();
+  await stopStream(2);
+  expect(state()).toMatchObject({ session, source: committed, theme: "dark" });
+  expect(serialize(figma.currentPage.children)).toContain("Committed");
 });
 
 test("queries and mutations publish loading and retry on both plugin surfaces", async () => {
@@ -473,6 +623,46 @@ next = Button("Continue", @ToAssistant("Continue"))
   expect(merged).not.toMatch(/\$note\s*=|remove\s*=/);
   await select(layer(retained, "next"));
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source: merged }) }));
+});
+
+test("an invalid replacement leaves the live program and layers usable, and a query-driven root can wait for data", async () => {
+  let finish!: (value: string) => void;
+  const load = vi.fn(() => new Promise<string>((resolve) => { finish = resolve; }));
+  const { send, events, canvas, state, select } = await plugin((library) => library.setToolProvider({ load }));
+  const source = 'root = Stack([button])\nbutton = Button("Continue")';
+  await send({ type: "render", theme: "light", source });
+  const { session } = state();
+  const original = canvas();
+  const button = layer(original, "button");
+  const tree = serialize([original]);
+  const errors = () => events.filter((message) => message.type === "diagnostics").at(-1);
+
+  await send({ type: "apply-patch", session: session!, source: "root = BadWidget()" });
+  expect(errors()).toMatchObject({ errors: expect.arrayContaining([
+    expect.objectContaining({ code: "unknown-component", component: "BadWidget", statementId: "root" }),
+  ]) });
+  expect(state()).toMatchObject({ session, source });
+  expect(canvas()).toBe(original);
+  expect(layer(original, "button")).toBe(button);
+  expect(serialize([original])).toBe(tree);
+  await select(button);
+  expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source }) }));
+
+  const query = 'data = Query("load", {}, null)';
+  await send({ type: "apply-patch", session: session!, source: `root = data == null ? null : BadWidget()\n${query}` });
+  expect(load).not.toHaveBeenCalled();
+  expect(state().source).toBe(source);
+
+  const valid = `root = data == null ? null : TextContent(data)\n${query}`;
+  await send({ type: "apply-patch", session: session!, source: valid });
+  expect(state()).toMatchObject({ session, source: valid, tools: [{ id: "data", kind: "Query", status: "loading" }] });
+  expect(canvas()).toBe(original);
+  expect(serialize([original])).toContain("Query data · Loading");
+  expect(errors()).toEqual({ type: "diagnostics", errors: [] });
+  expect(load).toHaveBeenCalledOnce();
+  finish("Patched result");
+  await vi.waitFor(() => expect(serialize([original])).toContain("Patched result"));
+  expect(errors()).toEqual({ type: "diagnostics", errors: [] });
 });
 
 test("the plugin applies per-mode canvas, component and chart tokens", async () => {

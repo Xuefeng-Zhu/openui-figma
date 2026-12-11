@@ -1,4 +1,4 @@
-import { isElementNode, type ElementNode } from "@openuidev/lang-core";
+import { isElementNode, type ElementNode, type OpenUIError } from "@openuidev/lang-core";
 import type { FigmaLibrary } from "../figma-library";
 import type { DefaultComponent } from "../default-library";
 import { chartView } from "./charts";
@@ -15,7 +15,6 @@ interface ItemState {
   width?: number;
   rows?: number;
   legend?: boolean;
-  interactiveTabs?: boolean;
 }
 
 function childState(value: unknown, key: unknown, fallback: boolean): boolean {
@@ -91,6 +90,7 @@ export interface ComponentOptions {
   actions?: ReadonlyMap<ElementNode, Activation>;
   fieldErrors?: ReadonlyMap<ElementNode, string>;
   library?: FigmaLibrary;
+  onError?: (error: OpenUIError) => void;
 }
 
 function componentBuilder(
@@ -114,12 +114,16 @@ function componentBuilder(
   }
   function slot(prop: string, details?: (child: ElementNode, index: number) => ItemState, value = props[prop]): View[] {
     const result: View[] = [];
-    function visit(value: unknown, path: string) {
+    function visit(value: unknown, path: string, inArray = false) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
         result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), options));
       } else if (Array.isArray(value)) {
-        value.forEach((item, index) => visit(item, `${path}.${index}`));
+        value.forEach((item, index) => visit(item, `${path}.${index}`, true));
+      } else if (inArray && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
+        // The parser omits unresolved references, so an array index can shift during a stream.
+        const key = JSON.stringify([prop, "text", value]);
+        result.push(label(key, String(value), palette.text, { name: "Text" }));
       } else {
         for (const [field, child] of Object.entries(record(value))) visit(child, `${path}.${field}`);
       }
@@ -127,11 +131,11 @@ function componentBuilder(
     visit(value, prop);
     return result;
   }
-  function image(src: unknown, alt: unknown, width = 244, height = 136, imageKey = "Image fill") {
+  function image(src: unknown, alt: unknown, width = 244, height = 136, imageKey = "Image fill", showAlt = true) {
     const description = text(alt);
     return frame(imageKey, [
       nativeImage("Placeholder", text(src), description, width, height, palette),
-      ...(description ? [label("Alt text", description, palette.secondary, { width, size: 11 })] : []),
+      ...(description && showAlt ? [label("Alt text", description, palette.secondary, { width, size: 11 })] : []),
     ], { gap: 5 });
   }
   return { element, props, typeName, palette, state, render, name, caption, slot, image };
@@ -410,13 +414,10 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   IconButton: button,
   Tabs: ({ render, slot, props, palette: p }) => render(slot("items", (item, index) => ({
     index,
-    interactiveTabs: typeof props.activeTab === "string",
     selected: typeof props.activeTab === "string" ? item.props.value === props.activeTab : index === 0,
   })), { ...panel(p), gap: 8 }),
   TabItem: ({ render, slot, caption, state, palette: p }) => {
-    const content = slot("content").map((child): View =>
-      child.kind === "frame" && state.interactiveTabs && !state.selected
-        ? { ...child, style: { ...child.style, visible: false } } : child);
+    const content = slot("content").map((child) => state.selected === false ? { ...child, visible: false } : child);
     return render([
       ...caption("trigger", { bold: true }, state.selected ? p.accent : p.secondary), ...content,
     ], { ...panel(p, p.raised), padding: 9 });
@@ -465,7 +466,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
     const thumb = record(props.image);
     return render([
       ...(state.numbered ? [label("Number", `${(state.index ?? 0) + 1}.`, p.accent, { bold: true })] :
-        thumb.src ? [image(thumb.src, undefined, 34, 34)] : []),
+        thumb.src ? [image(thumb.src, thumb.alt, 34, 34, "Image fill", false)] : []),
       frame("Copy", [...caption("title", { bold: true }), ...caption("subtitle", { size: 12 }, p.secondary)], { gap: 4 }),
       ...caption("actionLabel", { size: 12, bold: true }, p.accent),
     ], row);
@@ -520,10 +521,19 @@ export function componentView(
   element: ElementNode, key: string, palette: Palette, state: ItemState = {},
   options: ComponentOptions = {},
 ): View {
-  const ui = componentBuilder(element, key, palette, state, options);
-  const custom = options.library?.builderFor(element.typeName);
-  if (custom) return custom(ui);
-  if (isDefaultComponent(element.typeName)) return builders[element.typeName](ui);
-  const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
-  return ui.render(children);
+  const { typeName, statementId, componentId } = element;
+  try {
+    const ui = componentBuilder(element, key, palette, state, options);
+    const build = options.library?.builderFor(typeName) ?? (isDefaultComponent(typeName) ? builders[typeName] : undefined);
+    if (build) return build(ui);
+    const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
+    return ui.render(children);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    options.onError?.({
+      source: "runtime", code: "render-error", component: typeName, statementId: statementId ?? componentId,
+      message: `Component ${typeName} render failed: ${detail}`,
+    });
+    return { kind: "retain", key };
+  }
 }

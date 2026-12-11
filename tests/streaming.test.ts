@@ -54,6 +54,30 @@ test("unresolved references are omitted and late arrivals retain referenced and 
   expect(serialize(figma.currentPage.children)).toBe(serialize(batch.currentPage.children));
 });
 
+test("mixed and nested slot arrays retain scalar text layers when a reference arrives", async () => {
+  const figma = new FigmaMock();
+  const renderer = new FigmaRenderer(figma);
+  const mixed = 'root = Stack(["Hi", 42, false, null, TextContent("Kept")])';
+  const batch = await renderer.render(evaluateProgram(mixed).root);
+  expect(batch?.children[0]).toMatchObject({ children: [
+    { type: "TEXT", characters: "Hi" },
+    { type: "TEXT", characters: "42" },
+    { type: "TEXT", characters: "false" },
+    { type: "FRAME", children: [{ type: "TEXT", characters: "Kept" }] },
+  ] });
+
+  const stream = createProgramStream();
+  await renderer.render(stream.push('root = Stack([later, ["Hi", [42, false, null]], TextContent("Kept")])\n').root, { streaming: true });
+  const root = frames(figma.currentPage.children, "root")[0];
+  const siblings = [...root.children];
+  expect(siblings.map(({ type }) => type)).toEqual(["TEXT", "TEXT", "TEXT", "FRAME"]);
+  await renderer.render(stream.push('later = TextContent("Arrived")\n').root, { streaming: true });
+  expect(root.children[0]).toBe(frames(figma.currentPage.children, "later")[0]);
+  siblings.forEach((sibling, index) => expect(root.children[index + 1]).toBe(sibling));
+  await renderer.render(stream.end().root);
+  expect(root.children.slice(1).map(({ id }) => id)).toEqual(siblings.map(({ id }) => id));
+});
+
 test.each(promptOptions.examples.map((example) => {
   const boundary = example.indexOf("\n\n");
   return [example.slice(0, boundary), example.slice(boundary + 2)] as const;

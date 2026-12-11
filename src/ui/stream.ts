@@ -1,5 +1,5 @@
 import { createProgramStream } from "../language";
-import type { LibraryDescription } from "../library";
+import type { FunctionImplementations, LibraryDescription } from "../library";
 import type { PanelMessage } from "../protocol";
 import type { Theme } from "../renderer/view";
 
@@ -9,10 +9,10 @@ export async function streamProgram(
   tokens: AsyncIterable<string>,
   controller: AbortController,
   send: (message: PanelMessage) => void,
-  options: { spec?: LibraryDescription; patchSession?: number } = {},
+  options: { spec?: LibraryDescription; functions?: FunctionImplementations; patchSession?: number } = {},
 ): Promise<{ source: string; error?: string }> {
-  const { spec, patchSession } = options;
-  const parser = patchSession === undefined ? createProgramStream(spec) : undefined;
+  const { spec, functions, patchSession } = options;
+  const parser = patchSession === undefined ? createProgramStream(spec, functions) : undefined;
   let source = "";
   let pending = "";
   let timer: ReturnType<typeof setTimeout> | undefined;

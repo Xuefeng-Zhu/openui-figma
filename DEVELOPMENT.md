@@ -14,24 +14,30 @@ counts. Text edits require the font to finish loading first.
 | Level 1 program fixtures | 59/59 |
 | Level 2 headless runtime interactions | 12/12 |
 
-The fixture runner reads `../openui/spec/fixtures/1.0` or the directory
-specified by `OPENUI_FIXTURES`. The Level 2 adapter replays actions and inputs
+Run `npm run fixtures` to fetch the CI-pinned upstream fixtures into
+`.fixtures/1.0`. The runner also accepts a sibling
+`../openui/spec/fixtures/1.0` checkout or an explicit `OPENUI_FIXTURES`
+override. The Level 2 adapter replays actions and inputs
 through lang-core. Figma selection and editing events are part of Phase 2.
 The npm parser prints an "Unexpected unmapped Comp node: Query" warning for
 the kind-classification fixture, which passes.
 
 The renderer keeps a native frame for every component occurrence. A frame's
 key comes from its parent slot, statement ID, and occurrence in that slot.
+Scalar children in arrays use their containing slot, typed value, and
+occurrence, so inserting a resolved component preserves the text layers.
+Nested arrays are traversed recursively, and null produces no layer.
 Content layers are updated inside the frame. The reconciliation tests cover
 reordering, repeated references, late sibling insertion, and explicit removal.
 
-The default component catalog is the 84-signature LibrarySpec of the official OpenUI default library, with its upstream MIT license. Previews use lang-core's stream parser and
+The default component catalog is the 84-signature LibrarySpec from
+the official OpenUI default library, with its upstream MIT license. Previews use lang-core's stream parser and
 omit unresolved array children. When those references resolve, the renderer
 inserts the new layers and keeps the existing siblings.
 
 All 84 default component signatures have serialized native layer snapshots.
 The renderer uses editable text, auto-layout frames, table grids, vector and
-shape chart marks, and image fills backed by an embedded placeholder. It
+shape chart marks, and image fills backed by a placeholder until loaded. It
 stores the image source and alt text as plugin data. Light and dark share the
 same retained layers.
 
@@ -41,10 +47,10 @@ of a forward reference before, during, and after its definition arrives.
 
 ## Run in Figma desktop
 
-1. From this directory, run `npm ci` and `npm run build`.
+1. With Node.js 22, run `npm ci` and `npm run build` from this directory.
 2. In an editable Figma design file, choose **Plugins → Development → Import plugin from manifest** and select `manifest.json`.
-3. Open **OpenUI Figma** from the Development menu. Start with an **Offline
-   example**, enter a chat prompt, or paste a program under **OpenUI Lang source**.
+3. Open **OpenUI Figma** from the Development menu. Choose **Offline examples →
+   Acquisition dashboard**, enter a chat prompt, or paste OpenUI Lang source.
 
 Each render in the same plugin session updates the retained canvas on the
 current page. The canvas commands can also use the current source to render on a new
@@ -67,7 +73,10 @@ which has a null origin. The development manifest allows localhost on common
 ports, including 11434 for Ollama and 1234 for LM Studio. If your server uses
 another port, add its explicit localhost URL to `devAllowedDomains`.
 The iframe batches parser updates at 80 ms and the main thread retains the
-canvas as snapshots arrive.
+canvas as snapshots arrive. A completed stream activates the program. On
+failure or cancellation, the panel keeps the partial source and the main
+thread restores the previously committed canvas. A first stream can leave an
+inert preview in place.
 
 **Offline examples** replays curated traces for an acquisition dashboard, a
 launch tracker, workspace preferences, and a field guide. Replay uses the
@@ -80,10 +89,17 @@ checks the required name in the form and runs the bundled local
 `validate_workspace_name` tool before setting its saved state. Register a tool
 provider to add tool names for `Query` or `Mutation`. `@ToAssistant` starts a follow-up with the current program as
 context and reuses the conversation when the program came from chat.
-Tabs retain the hidden content layers for editing in Figma.
+Follow-up suggestions send their displayed text and the enclosing form's
+current values. Tabs show the first panel during preview and keep hidden
+panels as editable layers.
 
-Static images use placeholder fills. Chart line and area variants use
-straight segments for the natural interpolation option.
+After commit the iframe decodes base64 data URLs and fetches HTTP(S) sources
+from manifest-allowed hosts. Remote servers must permit cross-origin access
+from the iframe. The plugin passes PNG, JPEG, or GIF bytes to
+`figma.createImage`, caches each source for the session, and keeps the
+placeholder while loading or after an error. The same layer carries the fill
+and alt text throughout. Chart line and area variants use straight segments
+for the natural interpolation option.
 
 ## Phase 2b
 
@@ -96,10 +112,15 @@ React, Swift, and Kotlin and links each requirement to its tests.
   program. **Edit canvas** sends the current program and the requested edit to
   the chat endpoint and applies the completed response as a patch. Cancelled
   edits leave the live program in place. Patch merges retain state, cached
-  results for unchanged queries, and matching layer IDs.
+  results for unchanged queries, and matching layer IDs. The plugin evaluates
+  the merged program before committing it. An unusable replacement leaves the
+  current program active and keeps the draft and its diagnostics in the panel.
+  A renderable query-driven entry can wait for data.
 - Form fields show errors in **Canvas state** and beside the native control.
-  The panel lists parser diagnostic codes, statement IDs, and hints when
-  available. Tool loading and failures appear in the panel and on canvas.
+  The panel lists diagnostic codes, statement IDs, and hints when available.
+  When a builder throws, its last successful layers remain while the siblings
+  update. The `render-error` diagnostic includes the component and statement
+  ID. Tool loading and failures appear in the panel and on canvas.
   Use **Retry** in the panel or select the retry layer in Figma. Mutation retry
   reruns the failed mutation with current arguments.
 - Native layers have descriptive names and store descriptions in the
@@ -111,7 +132,9 @@ React, Swift, and Kotlin and links each requirement to its tests.
 
 Register extensions on `pluginLibrary` in [src/plugin-config.ts](src/plugin-config.ts)
 before running `npm run build`. The same LibrarySpec drives the parser and chat
-prompt. The component builder receives evaluated props, child slots, theme
+prompt. Both bundles load the registration file, so keep registration code
+independent of host globals and call host APIs inside their handlers. The
+component builder receives evaluated props, child slots, theme
 colors, and helpers for retained native views. An `action` prop with the
 `#/$defs/ActionExpression` schema makes the frame returned by `render`
 selectable for that action.
@@ -139,6 +162,17 @@ pluginLibrary
     },
     handle: ({ params }) => console.log(params.score),
   })
+  .registerFunction("Upper", {
+    signature: "Upper(value: string) → string",
+    description: "Convert text to uppercase.",
+    params: {
+      type: "object",
+      properties: { value: { type: "string" } },
+      required: ["value"],
+    },
+    returns: { type: "string" },
+    fn: ({ value }) => String(value).toUpperCase(),
+  })
   .setToolProvider({ get_score: async () => ({ score: 42 }) }, [{
     name: "get_score",
     description: "Look up the current score.",
@@ -149,6 +183,14 @@ pluginLibrary
   .setThemeTokens("dark", { canvas: "#102030", chart: ["#FF55AA", "#55DDAA"] });
 ```
 
+Call the example function as `@Upper("ready")`. Its implementation runs
+synchronously in preview and live evaluation. Keep it pure because the
+evaluator may call it more than once. Functions receive named parameters in
+the schema's positional order. Parameter and return schemas drive runtime
+validation.
+Runtime expression diagnostics appear after the stream completes, when
+arguments have settled.
+
 `setToolProvider` also accepts an MCP client implementing `callTool`. Supply
 tool descriptors to document available calls in generated prompts.
 `setThemeTokens` accepts six-digit hex colors for `canvas`, `surface`,
@@ -157,8 +199,8 @@ tool descriptors to document available calls in generated prompts.
 
 ### Verification
 
-Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`. The GitHub
-Actions workflow runs the same checks with the official OpenUI fixture
-checkout pinned beside this repository. The local suite passed all 195 tests.
-Figma desktop import and hosted CI
-execution were outside local verification.
+Run `npm ci`, `npm run fixtures`, `npm run typecheck`, `npm test`, and
+`npm run build`. The GitHub Actions workflow runs the same checks with the
+matching upstream checkout pinned beside this repository. 
+Figma Desktop import, visual review, a live model-provider run, and hosted CI
+execution remain unverified.

@@ -109,7 +109,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       },
       parent,
       window,
-      URL, AbortController, TextDecoder, setTimeout, clearTimeout, fetch: request,
+      URL, AbortController, TextDecoder, atob, setTimeout, clearTimeout, fetch: request,
     });
     if (!submit || !receive) throw new Error("The iframe didn't register both event handlers");
 
@@ -213,6 +213,26 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(stack.children).toEqual([fixed, later]);
     expect(serialize([canvas])).toContain("Refined");
 
+    const invalid = "root = BadWidget()";
+    request.mockResolvedValueOnce(new Response(
+      `data: ${JSON.stringify({ choices: [{ delta: { content: invalid } }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    ));
+    const invalidRequestOffset = requests.length;
+    const invalidReplyOffset = posted.length;
+    fields.prompt.value = "Replace the layout";
+    startEdit({ preventDefault() {} });
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 4, source: invalid }));
+    for (const message of requests.slice(invalidRequestOffset)) await ui.onmessage(message);
+    for (const pluginMessage of posted.slice(invalidReplyOffset)) receive({ source: parent, data: { pluginMessage } });
+    expect(fields.program.value).toBe(invalid);
+    expect(fields.status.dataset?.error).toBe("true");
+    expect(stack.children).toEqual([fixed, later]);
+    expect(serialize([canvas])).toContain("Refined");
+    expect(diagnostics.children).toContainEqual(expect.objectContaining({
+      children: expect.arrayContaining([expect.objectContaining({ textContent: "unknown-component · root" })]),
+    }));
+
     await ui.onmessage({ type: "render", source: 'root = Stack([typo])\ntypo = BadWidget()', theme: "light" });
     const pluginMessage = posted.filter((message) => message.type === "diagnostics").at(-1);
     receive({ source: parent, data: { pluginMessage } });
@@ -236,6 +256,64 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(fieldState().fields[0].error).toBeUndefined();
     await ui.onmessage({ type: "edit-field", session, field: site.id, value: "mailto:someone@example.com" });
     expect(fieldState().fields[0].error).toBe("Please enter a valid URL");
+
+    const firstImage = "https://images.unsplash.com/red.png";
+    const brokenImage = "https://images.unsplash.com/missing.png";
+    const embeddedImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/5ncLrgAAAABJRU5ErkJggg==";
+    const red = Uint8Array.from(Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64",
+    ));
+    request.mockImplementation(async (url) => url === firstImage ? new Response(red) : new Response(null, { status: 404 }));
+    const imageSource = `root = Stack([red, blue, red, missing])
+red = ImageBlock("${firstImage}", "Red sample")
+blue = ImageBlock("${embeddedImage}", "Blue sample")
+missing = ImageBlock("${brokenImage}", "Missing sample")
+`;
+    const imageReplyOffset = posted.length;
+    await ui.onmessage({ type: "stream-start", id: 5, theme: "light" });
+    await ui.onmessage({ type: "stream-preview", id: 5, root: createProgramStream().push(imageSource).root });
+    expect(posted.slice(imageReplyOffset).filter((message) => message.type === "load-image")).toEqual([]);
+    const rectangle = (index: number) => {
+      const root = canvas.children[0];
+      const component = root?.type === "FRAME" ? root.children[index] : undefined;
+      const wrapper = component?.type === "FRAME" ? component.children[0] : undefined;
+      const node = wrapper?.type === "FRAME" ? wrapper.children[0] : undefined;
+      if (node?.type !== "RECTANGLE") throw new Error("Expected an image rectangle");
+      return node;
+    };
+    const imageFill = (node: ReturnType<typeof rectangle>) =>
+      node.fills.find((paint) => paint.type === "IMAGE")?.imageHash;
+    const redLayer = rectangle(0);
+    const blueLayer = rectangle(1);
+    const placeholder = imageFill(redLayer);
+    expect(placeholder).toBeDefined();
+    expect(imageFill(blueLayer)).toBe(placeholder);
+    await ui.onmessage({ type: "stream-end", id: 5, source: imageSource, outcome: "complete" });
+    expect(rectangle(0)).toBe(redLayer);
+    expect(rectangle(1)).toBe(blueLayer);
+    expect(imageFill(redLayer)).toBe(placeholder);
+    const loads = posted.slice(imageReplyOffset).filter((message) => message.type === "load-image");
+    expect(loads.map(({ source }) => source)).toEqual([firstImage, embeddedImage, brokenImage]);
+    const imageRequestOffset = requests.length;
+    for (const pluginMessage of loads) receive({ source: parent, data: { pluginMessage } });
+    await vi.waitFor(() => expect(requests).toHaveLength(imageRequestOffset + 3));
+    for (const message of requests.slice(imageRequestOffset)) await ui.onmessage(message);
+    expect(request).toHaveBeenCalledWith(firstImage, { credentials: "omit", referrerPolicy: "no-referrer" });
+    const redFill = imageFill(redLayer);
+    const blueFill = imageFill(blueLayer);
+    expect(new Set([redFill, blueFill, placeholder]).size).toBe(3);
+    expect(imageFill(rectangle(2))).toBe(redFill);
+    expect(imageFill(rectangle(3))).toBe(placeholder);
+    expect(redLayer.getPluginData("imageAlt")).toBe("Red sample");
+    expect(blueLayer.getPluginData("imageAlt")).toBe("Blue sample");
+    const patchReplyOffset = posted.length;
+    await ui.onmessage({
+      type: "apply-patch", session: fieldState().session, source: `red = ImageBlock("${embeddedImage}", "Updated alt")`,
+    });
+    expect(rectangle(0)).toBe(redLayer);
+    expect(imageFill(redLayer)).toBe(blueFill);
+    expect(redLayer.getPluginData("imageAlt")).toBe("Updated alt");
+    expect(posted.slice(patchReplyOffset).some((message) => message.type === "load-image")).toBe(false);
 
   } finally {
     rmSync(output, { recursive: true, force: true });

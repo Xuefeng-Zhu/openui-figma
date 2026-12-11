@@ -1,4 +1,4 @@
-import { createLibrary, defineAction, defineComponent, markReactive, type LibraryJSONSchema } from "@openuidev/lang-core";
+import { createLibrary, defineAction, defineComponent, defineFunction, markReactive, type LibraryJSONSchema } from "@openuidev/lang-core";
 import { any, object } from "zod/v4";
 
 export interface LibraryDescription {
@@ -7,7 +7,27 @@ export interface LibraryDescription {
   components: Record<string, { signature: string; description: string }>;
 }
 
-export function libraryFromDescription({ root, schema, components }: LibraryDescription, bindings = true) {
+export type FunctionImplementation = (params: Record<string, unknown>) => unknown;
+export type FunctionImplementations = ReadonlyMap<string, FunctionImplementation>;
+
+function parameters(properties: Record<string, unknown> = {}) {
+  const shape: Record<string, ReturnType<typeof any>> = {};
+  for (const key of Object.keys(properties)) shape[key] = any();
+  return object(shape);
+}
+
+export function libraryFromDescription(
+  { root, schema, components }: LibraryDescription,
+  bindings = true,
+  implementations?: FunctionImplementations,
+) {
+  const functions = [];
+  for (const [name, fn] of implementations ?? []) {
+    const definition = schema.functions?.[name];
+    if (definition) functions.push(defineFunction({
+      name, fn, description: definition.description ?? "", params: parameters(definition.params.properties),
+    }));
+  }
   const nativeLibrary = createLibrary({
     root,
     components: Object.entries(components).map(([name, { signature, description }]) => {
@@ -25,11 +45,9 @@ export function libraryFromDescription({ root, schema, components }: LibraryDesc
       }
       return defineComponent({ name, description, props: object(shape), component: null });
     }),
-    actions: Object.entries(schema.actions ?? {}).map(([name, { description, params }]) => {
-      const shape: Record<string, ReturnType<typeof any>> = {};
-      for (const key of Object.keys(params.properties ?? {})) shape[key] = any();
-      return defineAction({ name, description: description ?? "", params: object(shape) });
-    }),
+    actions: Object.entries(schema.actions ?? {}).map(([name, { description, params }]) =>
+      defineAction({ name, description: description ?? "", params: parameters(params.properties) })),
+    functions,
   });
   return { ...nativeLibrary, toJSONSchema: () => schema };
 }
