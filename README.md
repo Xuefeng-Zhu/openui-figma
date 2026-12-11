@@ -40,6 +40,7 @@ Acquisition dashboard** to stream a sample without an API key.
 - Interactivity: selecting a button, option, checkbox or tab on canvas runs its action
   (`@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, custom actions); `$state` and form fields are editable
   from the panel; all nine form validation rules with inline errors; Query/Mutation loading, error and retry.
+  Selecting a follow-up suggestion sends its text with the current form values.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
 - Parser diagnostics (code, statement id, hint) in the panel; system prompt generated from the active library.
 - Extension API: register custom components (schema + prompt signature + Figma builder), custom actions,

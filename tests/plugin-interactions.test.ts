@@ -132,6 +132,25 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
   expect(figma.openedUrls).toHaveLength(1);
 });
 
+test("selecting a follow-up emits its text and current form values once", async () => {
+  const { send, select, events, state, canvas } = await plugin();
+  const source = `root = Form("survey", Buttons([FollowUpBlock([suggestion])]), [FormControl("Note", Input("note"))])
+suggestion = FollowUpItem("Explain the results")`;
+  await send({ type: "render", source, theme: "light" });
+  const { session, fields: [note] } = state();
+  await send({ type: "edit-field", session: session!, field: note.id, value: "Show regional results" });
+  const suggestion = layer(canvas(), "suggestion");
+  await select(suggestion);
+  await select(suggestion.children[0]);
+  expect(events.filter((message) => message.type === "to-assistant")).toEqual([{
+    type: "to-assistant",
+    action: {
+      source, text: "Explain the results", context: undefined,
+      formState: { survey: { note: { componentType: "input", value: "Show regional results" } } },
+    },
+  }]);
+});
+
 test("renders at the selection bounds and renders on a new page without affecting the original page", async () => {
   const { figma, send, select, events } = await plugin();
   const firstPage = figma.currentPage;
