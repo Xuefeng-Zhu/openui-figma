@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod/v4";
 import { libraryFromDescription } from "../../src/library";
 
-const fixtureRoot = resolve(process.env.OPENUI_FIXTURES ??
-  fileURLToPath(new URL("../../../openui/spec/fixtures/1.0/", import.meta.url)));
+const downloaded = fileURLToPath(new URL("../../.fixtures/1.0/", import.meta.url));
+const sibling = fileURLToPath(new URL("../../../openui/spec/fixtures/1.0/", import.meta.url));
+const fixtureRoot = resolve(process.env.OPENUI_FIXTURES ?? (existsSync(downloaded) ? downloaded : sibling));
+if (!existsSync(fixtureRoot)) {
+  throw new Error(`OpenUI fixtures missing at ${fixtureRoot}. Run npm run fixtures or set OPENUI_FIXTURES.`);
+}
 const folders = (...parts: string[]) => readdirSync(join(fixtureRoot, ...parts), { withFileTypes: true })
   .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 

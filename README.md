@@ -8,6 +8,21 @@ The language core is the official [`@openuidev/lang-core`](https://www.npmjs.com
 1.3.0, bundled to ES2017 for Figma's plugin sandbox. This repository adds the Figma renderer, the
 plugin panel and the host runtime around it.
 
+## Quick start
+
+Use Node.js 22 and the Figma Desktop app.
+
+```sh
+git clone https://github.com/Xuefeng-Zhu/openui-figma.git
+cd openui-figma
+npm ci
+npm run build
+```
+
+In a Figma design file, choose **Plugins → Development → Import plugin from manifest…**
+and pick `manifest.json`. Run **OpenUI Figma** and choose **Offline examples →
+Acquisition dashboard** to stream a sample without an API key.
+
 ## Status
 
 ### Implemented
@@ -24,7 +39,7 @@ plugin panel and the host runtime around it.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
 - Parser diagnostics (code, statement id, hint) in the panel; system prompt generated from the active library.
 - Extension API: register custom components (schema + prompt signature + Figma builder), custom actions,
-  tool providers (function map or MCP client) and theme tokens. See [DEVELOPMENT.md](DEVELOPMENT.md).
+  tool providers (function map or MCP client) and theme tokens. See [NOTES.md](NOTES.md).
 - Canvas commands: render to a new page, render at selection, clear, detach (plain design layers).
 - CI: typecheck, 195 tests and build on GitHub Actions against the pinned upstream fixtures.
 - [GAP_REVIEW.md](GAP_REVIEW.md) maps each requirement to the official renderers and to its tests.
@@ -35,20 +50,9 @@ plugin panel and the host runtime around it.
 - Remote images render as placeholder fills; line/area charts use straight segments for natural curves.
 - Figma Community publishing (not yet submitted), demo video.
 
-## Install (Figma desktop)
+## Paste or chat
 
-Development plugins load only in the Figma desktop app.
-
-```sh
-git clone https://github.com/Xuefeng-Zhu/openui-figma.git
-cd openui-figma
-npm ci
-npm run build
-```
-
-In a Figma design file choose **Plugins → Development → Import plugin from manifest…** and pick
-`manifest.json`. Run **OpenUI Figma**, then start with an **Offline example**, chat with your endpoint, or
-paste OpenUI Lang such as:
+Paste OpenUI Lang into the source field and choose **Render**.
 
 ```
 root = Stack([title, card])
@@ -62,13 +66,17 @@ key in the panel. The endpoint must accept browser requests from Figma's iframe 
 ## Develop
 
 ```sh
+npm run fixtures
 npm run typecheck
-npm test        # single worker; expects the OpenUI fixtures at ../openui/spec/fixtures/1.0
+npm test        # single worker
 npm run build   # dist/code.js and dist/ui.html
 ```
 
-Set `OPENUI_FIXTURES` to point the conformance tests at another fixture directory. See
-[DEVELOPMENT.md](DEVELOPMENT.md) for architecture, controls and the extension API.
+`npm run fixtures` fetches `spec/fixtures/1.0` from `thesysdev/openui` at CI's
+pinned commit `1d57534909714a1006ad5614444a6bfb3532dc1d` into `.fixtures/1.0`.
+The tests also accept a sibling `../openui` checkout or an explicit
+`OPENUI_FIXTURES` directory. See [NOTES.md](NOTES.md) for architecture,
+controls, and the extension API.
 
 ## License
 
