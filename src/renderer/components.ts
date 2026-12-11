@@ -114,12 +114,16 @@ function componentBuilder(
   }
   function slot(prop: string, details?: (child: ElementNode, index: number) => ItemState, value = props[prop]): View[] {
     const result: View[] = [];
-    function visit(value: unknown, path: string) {
+    function visit(value: unknown, path: string, inArray = false) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
         result.push(componentView(value, JSON.stringify([prop, id ?? path]), palette, details?.(value, result.length), options));
       } else if (Array.isArray(value)) {
-        value.forEach((item, index) => visit(item, `${path}.${index}`));
+        value.forEach((item, index) => visit(item, `${path}.${index}`, true));
+      } else if (inArray && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
+        // The parser omits unresolved references, so an array index can shift during a stream.
+        const key = JSON.stringify([prop, "text", value]);
+        result.push(label(key, String(value), palette.text, { name: "Text" }));
       } else {
         for (const [field, child] of Object.entries(record(value))) visit(child, `${path}.${field}`);
       }

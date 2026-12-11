@@ -29,6 +29,7 @@ Acquisition dashboard** to stream a sample without an API key.
 - OpenUI Lang 1.0 conformance against the official fixtures: Level 1 59/59, Level 2 12/12.
 - All 84 default component signatures rendered as native layers (auto-layout frames, editable text,
   table grids, vector/shape charts, image placeholders), light and dark themes, theme token overrides.
+  Mixed child arrays render strings, numbers and booleans as editable text, including nested arrays.
 - Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
   layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
   Failed or cancelled streams keep their partial source in the panel and restore the previous
