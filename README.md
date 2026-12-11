@@ -49,7 +49,7 @@ Acquisition dashboard** to stream a sample without an API key.
   `pluginLibrary` before building. Library functions take a parameter schema, a prompt signature, and
   a synchronous implementation that runs in both the panel and plugin sandbox. See [NOTES.md](NOTES.md).
 - Canvas commands: render to a new page, render at selection, clear, detach (plain design layers).
-- CI: typecheck, 195 tests and build on GitHub Actions against the pinned upstream fixtures.
+- CI: typecheck, tests and build on GitHub Actions against the pinned upstream fixtures.
 - [GAP_REVIEW.md](GAP_REVIEW.md) maps each requirement to the official renderers and to its tests.
 
 ### In progress
