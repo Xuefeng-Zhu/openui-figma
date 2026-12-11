@@ -1,5 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
-import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type View } from "./view";
+import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
 interface Mounted {
@@ -44,7 +44,7 @@ function imageHash(api: FigmaAPI): string {
 
 const nodeTypes = { frame: "FRAME", text: "TEXT", rect: "RECTANGLE", ellipse: "ELLIPSE", vector: "VECTOR" };
 
-function create(api: FigmaAPI, view: View): NativeNode {
+function create(api: FigmaAPI, view: PaintedLayer): NativeNode {
   switch (view.kind) {
     case "frame": return api.createFrame();
     case "text": return api.createText();
@@ -86,7 +86,7 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   node.counterAxisSizingMode = (horizontal ? style.height : style.width) === undefined ? "AUTO" : "FIXED";
 }
 
-function applyStyle(api: FigmaAPI, mounted: Mounted, view: View) {
+function applyStyle(api: FigmaAPI, mounted: Mounted, view: PaintedLayer) {
   const { node } = mounted;
   const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
   if (mounted.signature === signature) return;
@@ -163,7 +163,6 @@ export function reconcile(
     order.set(JSON.stringify([view.key, occurrence]), view);
   }
 
-  const entries = [...order.entries()];
   // Leave unrelated page content in place.
   let start = 0;
   if (parent.type === "PAGE") {
@@ -173,22 +172,31 @@ export function reconcile(
   }
 
   const next = new Map<string, Mounted>();
-  entries.forEach(([key, view], index) => {
+  for (const [key, view] of order) {
     let mounted = previous.get(key);
-    if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
+    if (view.kind === "retain") {
+      if (!mounted || mounted.node.removed) continue;
+      if (view.visible !== undefined && view.visible !== mounted.node.visible) {
+        mounted.node.visible = view.visible;
+        mounted.signature = undefined;
+      }
+    } else if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
       if (mounted && !mounted.node.removed) mounted.node.remove();
       mounted = { node: create(api, view), children: new Map() };
     }
+    const index = next.size;
     if (parent.children[start + index]?.id !== mounted.node.id) {
       parent.insertChild(start + index, mounted.node);
     }
-    applyStyle(api, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
-    if (mounted.node.type === "FRAME" && view.kind === "frame") {
-      if (view.activate) actions?.set(mounted.node.id, view.activate);
-      mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions, view.style.fill ?? background);
+    if (view.kind !== "retain") {
+      applyStyle(api, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
+      if (mounted.node.type === "FRAME" && view.kind === "frame") {
+        if (view.activate) actions?.set(mounted.node.id, view.activate);
+        mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions, view.style.fill ?? background);
+      }
     }
     next.set(key, mounted);
-  });
+  }
   for (const [key, mounted] of previous) {
     if (!next.has(key) && !mounted.node.removed) mounted.node.remove();
   }

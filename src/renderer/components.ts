@@ -1,4 +1,4 @@
-import { isElementNode, type ElementNode } from "@openuidev/lang-core";
+import { isElementNode, type ElementNode, type OpenUIError } from "@openuidev/lang-core";
 import type { FigmaLibrary } from "../figma-library";
 import type { DefaultComponent } from "../default-library";
 import { chartView } from "./charts";
@@ -90,6 +90,7 @@ export interface ComponentOptions {
   actions?: ReadonlyMap<ElementNode, Activation>;
   fieldErrors?: ReadonlyMap<ElementNode, string>;
   library?: FigmaLibrary;
+  onError?: (error: OpenUIError) => void;
 }
 
 function componentBuilder(
@@ -520,10 +521,19 @@ export function componentView(
   element: ElementNode, key: string, palette: Palette, state: ItemState = {},
   options: ComponentOptions = {},
 ): View {
-  const ui = componentBuilder(element, key, palette, state, options);
-  const custom = options.library?.builderFor(element.typeName);
-  if (custom) return custom(ui);
-  if (isDefaultComponent(element.typeName)) return builders[element.typeName](ui);
-  const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
-  return ui.render(children);
+  const { typeName, statementId, componentId } = element;
+  try {
+    const ui = componentBuilder(element, key, palette, state, options);
+    const build = options.library?.builderFor(typeName) ?? (isDefaultComponent(typeName) ? builders[typeName] : undefined);
+    if (build) return build(ui);
+    const children = Object.keys(element.props).reduce<View[]>((all, prop) => all.concat(ui.slot(prop)), []);
+    return ui.render(children);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    options.onError?.({
+      source: "runtime", code: "render-error", component: typeName, statementId: statementId ?? componentId,
+      message: `Component ${typeName} render failed: ${detail}`,
+    });
+    return { kind: "retain", key };
+  }
 }

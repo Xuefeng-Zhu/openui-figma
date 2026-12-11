@@ -6,7 +6,7 @@ import { loadFonts, reconcile } from "./reconcile";
 import type { ToolActivity } from "../protocol";
 import { frame, label, resolvePalette, type Activation, type Theme, type ThemeTokens } from "./view";
 
-export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors"> {
+export interface RenderOptions extends Pick<ComponentOptions, "actions" | "fieldErrors" | "onError"> {
   theme?: Theme;
   tokens?: ThemeTokens;
   streaming?: boolean;

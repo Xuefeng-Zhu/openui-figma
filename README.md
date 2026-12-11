@@ -42,7 +42,8 @@ Acquisition dashboard** to stream a sample without an API key.
   from the panel; all nine form validation rules with inline errors; Query/Mutation loading, error and retry.
   Selecting a follow-up suggestion sends its text with the current form values.
 - Live edits: spec §7 patches merge into the current canvas in place, keeping state and layers.
-- Parser diagnostics (code, statement id, hint) in the panel; system prompt generated from the active library.
+- The panel shows parser, runtime, and component builder diagnostics. A builder failure keeps its
+  last successful layers while siblings update. The system prompt uses the active library.
 - Extension API: register components, actions, library functions, tool providers, and theme tokens on
   `pluginLibrary` before building. Library functions take a parameter schema, a prompt signature, and
   a synchronous implementation that runs in both the panel and plugin sandbox. See [NOTES.md](NOTES.md).

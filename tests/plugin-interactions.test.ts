@@ -349,6 +349,49 @@ broken = TextContent("Thrown " + @Upper("explode"))
   expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toMatchObject({ errors: expected });
 });
 
+test("a builder failure retains its native layers while siblings update and the panel reports the component", async () => {
+  const { send, events, canvas, state } = await plugin((library) => library.registerComponent("Fragile", {
+    signature: "Fragile(text: string)",
+    description: "A test component with a recoverable builder failure.",
+    schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    builder: ({ name, caption, render }) => {
+      if (name("text") === "Throw") throw new Error("Builder failed");
+      return render(caption("text"));
+    },
+  }));
+  const source = (value: string, label: string) => `root = Stack([fragile, sibling])
+fragile = Fragile("${value}")
+sibling = TextContent("${label}")
+`;
+  await send({ type: "render", source: source("Last good", "Before"), theme: "light" });
+  const fragile = layer(canvas(), "fragile");
+  const caption = fragile.children[0];
+  const sibling = layer(canvas(), "sibling");
+  const expected = {
+    source: "runtime", code: "render-error", component: "Fragile", statementId: "fragile",
+    message: "Component Fragile render failed: Builder failed",
+  };
+  await send({ type: "get-settings" });
+  const spec = events.find((message) => message.type === "library")!.spec;
+  const failed = source("Throw", "During failure");
+  await send({ type: "stream-start", id: 18, theme: "light" });
+  await send({ type: "stream-preview", id: 18, root: createProgramStream(spec).push(failed).root });
+  expect(events.at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
+  expect(serialize([sibling])).toContain("During failure");
+  expect(layer(canvas(), "fragile")).toBe(fragile);
+  expect(fragile.children[0]).toBe(caption);
+  await send({ type: "stream-end", id: 18, source: failed, outcome: "complete" });
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [expected] });
+  expect(layer(canvas(), "sibling")).toBe(sibling);
+  expect(serialize([fragile])).toContain("Last good");
+
+  await send({ type: "apply-patch", session: state().session!, source: 'fragile = Fragile("Recovered")' });
+  expect(events.filter(({ type }) => type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
+  expect(layer(canvas(), "fragile")).toBe(fragile);
+  expect(fragile.children[0]).toBe(caption);
+  expect(serialize([fragile])).toContain("Recovered");
+});
+
 test("the panel receives diagnostic codes, statement IDs and hints during previews and after finalization", async () => {
   const { send, events, canvas } = await plugin();
   const source = 'root = Stack([valid, wrong])\nvalid = TextContent("Retained")\nwrong = BadWidget()';

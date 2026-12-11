@@ -120,7 +120,8 @@ interface VectorLayer extends Mark {
   path: string;
 }
 
-export type View = FrameLayer | TextLayer | RectLayer | EllipseLayer | VectorLayer;
+export type PaintedLayer = FrameLayer | TextLayer | RectLayer | EllipseLayer | VectorLayer;
+export type View = PaintedLayer | { kind: "retain"; key: string; visible?: boolean };
 
 function shortText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
