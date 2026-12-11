@@ -1,4 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
+import type { ImageFills } from "./images";
 import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
@@ -23,23 +24,6 @@ export function loadFonts(api: FigmaAPI): Promise<void> {
     });
   fonts.set(api, pending);
   return pending;
-}
-
-// Transparent PNG used as the editable image fill until an actual image is supplied.
-const placeholderPng = new Uint8Array([
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
-  0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
-  0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0, 1, 122, 94, 171, 63,
-  0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-]);
-const imageHashes = new WeakMap<FigmaAPI, string>();
-
-function imageHash(api: FigmaAPI): string {
-  const cached = imageHashes.get(api);
-  if (cached) return cached;
-  const { hash } = api.createImage(placeholderPng);
-  imageHashes.set(api, hash);
-  return hash;
 }
 
 const nodeTypes = { frame: "FRAME", text: "TEXT", rect: "RECTANGLE", ellipse: "ELLIPSE", vector: "VECTOR" };
@@ -86,7 +70,7 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   node.counterAxisSizingMode = (horizontal ? style.height : style.width) === undefined ? "AUTO" : "FIXED";
 }
 
-function applyStyle(api: FigmaAPI, mounted: Mounted, view: PaintedLayer) {
+function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
   const { node } = mounted;
   const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
   if (mounted.signature === signature) return;
@@ -124,10 +108,7 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: PaintedLayer) {
     } else if (node.type === "RECTANGLE" && view.kind === "rect") {
       node.cornerRadius = view.radius ?? 0;
       if (view.image) {
-        const { src, alt } = view.image;
-        node.fills = [...(view.fill ? [solid(view.fill)] : []), { type: "IMAGE", imageHash: imageHash(api), scaleMode: "FILL" }];
-        node.setPluginData("imageSource", src);
-        node.setPluginData("imageAlt", alt);
+        images.paint(node, view.image, view.fill);
       } else {
         node.setPluginData("imageSource", "");
         node.setPluginData("imageAlt", "");
@@ -147,14 +128,21 @@ function applyStyle(api: FigmaAPI, mounted: Mounted, view: PaintedLayer) {
   mounted.signature = signature;
 }
 
+interface ReconcileContext {
+  api: FigmaAPI;
+  images: ImageFills;
+  loadImages: boolean;
+  actions: Map<string, Activation>;
+}
+
 export function reconcile(
-  api: FigmaAPI,
+  context: ReconcileContext,
   parent: Parent,
   previous: Map<string, Mounted>,
   views: View[],
-  actions?: Map<string, Activation>,
   background?: RGB,
 ): Map<string, Mounted> {
+  const { api, images, loadImages, actions } = context;
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
   for (const view of views) {
@@ -189,10 +177,12 @@ export function reconcile(
       parent.insertChild(start + index, mounted.node);
     }
     if (view.kind !== "retain") {
-      applyStyle(api, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
+      applyStyle(images, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
       if (mounted.node.type === "FRAME" && view.kind === "frame") {
-        if (view.activate) actions?.set(mounted.node.id, view.activate);
-        mounted.children = reconcile(api, mounted.node, mounted.children, view.children, actions, view.style.fill ?? background);
+        if (view.activate) actions.set(mounted.node.id, view.activate);
+        mounted.children = reconcile(context, mounted.node, mounted.children, view.children, view.style.fill ?? background);
+      } else if (loadImages && mounted.node.type === "RECTANGLE" && view.kind === "rect" && view.image) {
+        images.load(mounted.node, view.image.src);
       }
     }
     next.set(key, mounted);

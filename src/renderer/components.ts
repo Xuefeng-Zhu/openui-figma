@@ -131,11 +131,11 @@ function componentBuilder(
     visit(value, prop);
     return result;
   }
-  function image(src: unknown, alt: unknown, width = 244, height = 136, imageKey = "Image fill") {
+  function image(src: unknown, alt: unknown, width = 244, height = 136, imageKey = "Image fill", showAlt = true) {
     const description = text(alt);
     return frame(imageKey, [
       nativeImage("Placeholder", text(src), description, width, height, palette),
-      ...(description ? [label("Alt text", description, palette.secondary, { width, size: 11 })] : []),
+      ...(description && showAlt ? [label("Alt text", description, palette.secondary, { width, size: 11 })] : []),
     ], { gap: 5 });
   }
   return { element, props, typeName, palette, state, render, name, caption, slot, image };
@@ -466,7 +466,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
     const thumb = record(props.image);
     return render([
       ...(state.numbered ? [label("Number", `${(state.index ?? 0) + 1}.`, p.accent, { bold: true })] :
-        thumb.src ? [image(thumb.src, undefined, 34, 34)] : []),
+        thumb.src ? [image(thumb.src, thumb.alt, 34, 34, "Image fill", false)] : []),
       frame("Copy", [...caption("title", { bold: true }), ...caption("subtitle", { size: 12 }, p.secondary)], { gap: 4 }),
       ...caption("actionLabel", { size: 12, bold: true }, p.accent),
     ], row);

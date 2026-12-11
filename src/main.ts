@@ -5,6 +5,7 @@ import { InteractiveProgram } from "./interactive-program";
 import { pluginLibrary } from "./plugin-config";
 import { defaultSettings, isPanelMessage, isSettings, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
+import { ImageFills } from "./renderer/images";
 import type { Activation, Theme } from "./renderer/view";
 
 interface Surface {
@@ -17,6 +18,7 @@ interface Surface {
 }
 
 const api: FigmaAPI = figma;
+const images = new ImageFills(api, (source) => post({ type: "load-image", source }));
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
 let stream: { id: number; page: NativePage; theme: Theme; patchSession?: number; showedPreview: boolean; diagnostics: OpenUIError[] } | undefined;
@@ -43,7 +45,7 @@ function enqueue(task: () => void | Promise<void>, id?: number) {
 function surfaceFor(page: NativePage) {
   let surface = pages.get(page.id);
   if (!surface) {
-    surface = { renderer: new FigmaRenderer(api, page, pluginLibrary), theme: "light" };
+    surface = { renderer: new FigmaRenderer(api, page, pluginLibrary, images), theme: "light" };
     pages.set(page.id, surface);
   }
   return surface;
@@ -292,6 +294,9 @@ figma.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
   return enqueue(async () => {
     switch (message.type) {
+      case "image-result":
+        images.receive(message.source, message.bytes);
+        break;
       case "get-settings": {
         const saved: unknown = await figma.clientStorage.getAsync(settingsKey);
         post({ type: "library", spec: pluginLibrary.toSpec(), tools: pluginLibrary.getToolSpecs() });

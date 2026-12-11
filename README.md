@@ -28,7 +28,7 @@ Acquisition dashboard** to stream a sample without an API key.
 ### Implemented
 - OpenUI Lang 1.0 conformance against the official fixtures: Level 1 59/59, Level 2 12/12.
 - All 84 default component signatures rendered as native layers (auto-layout frames, editable text,
-  table grids, vector/shape charts, image placeholders), light and dark themes, theme token overrides.
+  table grids, vector/shape charts, image fills), light and dark themes, theme token overrides.
   Mixed child arrays render strings, numbers and booleans as editable text, including nested arrays.
 - Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
   layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
@@ -54,7 +54,7 @@ Acquisition dashboard** to stream a sample without an API key.
 
 ### In progress
 - Verification inside Figma Desktop, including layout and live provider behavior.
-- Remote images render as placeholder fills; line/area charts use straight segments for natural curves.
+- Line and area charts use straight segments for natural curves.
 - Figma Community publishing (not yet submitted), demo video.
 
 ## Paste or chat
@@ -69,6 +69,11 @@ card = Card([CardHeader("Figma renderer", "Native, editable layers")])
 
 For live chat, enter an OpenAI-compatible base URL (for example `https://api.openai.com/v1`), model and
 key in the panel. The endpoint must accept browser requests from Figma's iframe (null origin).
+
+Image slots load PNG, JPEG, and GIF sources after the program commits. Use a base64 image data URL
+or an HTTP(S) URL on a host allowed by `manifest.json` that permits the iframe's cross-origin request.
+`images.unsplash.com` is included. Layers keep their alt text and show a placeholder while waiting or
+if loading fails. See [Figma's image API](https://developers.figma.com/docs/plugins/api/properties/figma-createimage/).
 
 ## Verify in Figma Desktop
 

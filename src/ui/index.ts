@@ -4,6 +4,7 @@ import { pluginLibrary } from "../plugin-config";
 import { promptForLibrary } from "../prompt";
 import { defaultSettings, type AssistantAction, type EndpointSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "../protocol";
 import { chatTokens, completionUrl, type ChatMessage } from "./chat";
+import { loadImage } from "./images";
 import { recordings } from "./recordings";
 import { replayTokens } from "./replay";
 import { statePanel } from "./state";
@@ -215,7 +216,9 @@ detach.addEventListener("click", () => canvasCommand("detach"));
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const message = event.data?.pluginMessage as PluginMessage | undefined;
-  if (message?.type === "library") {
+  if (message?.type === "load-image") {
+    void loadImage(message.source).then((bytes) => send({ type: "image-result", source: message.source, bytes }));
+  } else if (message?.type === "library") {
     librarySpec = message.spec;
     toolSpecs = message.tools;
   } else if (message?.type === "settings") {

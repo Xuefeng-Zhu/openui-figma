@@ -46,6 +46,7 @@ export type RenderPlacement = "current" | "new-page" | "selection";
 
 export type PanelMessage =
   | { type: "get-settings" }
+  | { type: "image-result"; source: string; bytes: Uint8Array | null }
   | { type: "set-theme"; session: number; theme: Theme }
   | { type: "apply-patch"; session: number; source: string }
   | { type: "retry-tool"; session: number; statement: string }
@@ -59,6 +60,7 @@ export type PanelMessage =
 
 export type PluginMessage =
   | { type: "library"; spec: FigmaLibrarySpec; tools: ToolSpec[] }
+  | { type: "load-image"; source: string }
   | { type: "program-source"; source: string }
   | { type: "diagnostics"; errors: OpenUIError[] }
   | { type: "stream-finished"; id: number }
@@ -82,6 +84,9 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
     case "get-settings": return true;
+    case "image-result":
+      return hasSource && "bytes" in value && (value.bytes === null ||
+        (ArrayBuffer.isView(value.bytes) && Object.prototype.toString.call(value.bytes) === "[object Uint8Array]"));
     case "set-theme": return hasSession && hasTheme;
     case "apply-patch": return hasSession && hasSource;
     case "retry-tool": return hasSession && "statement" in value && typeof value.statement === "string";
