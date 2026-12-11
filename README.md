@@ -31,6 +31,8 @@ Acquisition dashboard** to stream a sample without an API key.
   table grids, vector/shape charts, image placeholders), light and dark themes, theme token overrides.
 - Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
   layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
+  Failed or cancelled streams keep their partial source in the panel and restore the previous
+  interactive canvas when one exists. A first stream can leave an inert preview.
 - Plugin panel: OpenAI-compatible endpoint settings (stored in Figma client storage), streaming chat with
   cancel, four offline example replays that need no API key, paste-and-render of OpenUI Lang source.
 - Interactivity: selecting a button, option, checkbox or tab on canvas runs its action

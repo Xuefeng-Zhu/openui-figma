@@ -355,14 +355,15 @@ figma.ui.onmessage = (message: unknown) => {
         const { page, theme, showedPreview, patchSession } = stream;
         stream = undefined;
         try {
-          if (patchSession !== undefined) {
-            if (message.outcome === "complete") await applyPatch(page, patchSession, message.source, message.id);
-            else await resumeSurface(page);
+          if (message.outcome !== "complete") {
+            await resumeSurface(page);
+          } else if (patchSession !== undefined) {
+            await applyPatch(page, patchSession, message.source, message.id);
           } else if (message.source.trim()) {
             await renderSource(page, message.source, theme, { id: message.id, showedPreview });
           } else {
             await resumeSurface(page);
-            if (message.outcome === "complete") report("The endpoint returned no OpenUI program.", true, message.id);
+            report("The endpoint returned no OpenUI program.", true, message.id);
           }
         } finally {
           post({ type: "stream-finished", id: message.id });

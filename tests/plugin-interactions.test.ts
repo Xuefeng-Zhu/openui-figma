@@ -343,6 +343,39 @@ test("all nine field rules block the current form and show errors on canvas and 
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant" }));
 });
 
+test.each(["failed", "cancelled"] as const)("a %s stream never invokes tools from the partial program", async (outcome) => {
+  const load = vi.fn(async () => 72);
+  const { send, events, figma, canvas, state, select } = await plugin((library) => library.setToolProvider({ load }));
+  const partial = `root = Stack([summary, retry])
+data = Query("load", {}, 0)
+summary = TextContent("Read " + data)
+retry = Button("Load", Action([@Run(data)]))`;
+  const { root } = createProgramStream().push(partial);
+
+  async function stopStream(id: number) {
+    await send({ type: "stream-start", id, theme: "light" });
+    await send({ type: "stream-preview", id, root });
+    expect(serialize(figma.currentPage.children)).toContain("Read 0");
+    await send({ type: "stream-end", id, source: partial, outcome });
+    expect(events).toContainEqual({ type: "stream-finished", id });
+    expect(load).not.toHaveBeenCalled();
+  }
+
+  await stopStream(1);
+  expect(state().session).toBeNull();
+  await select(layer(canvas(), "retry"));
+  expect(load).not.toHaveBeenCalled();
+  expect(serialize(figma.currentPage.children)).toContain("Read 0");
+
+  const committed = 'root = TextContent("Committed")';
+  await send({ type: "render", theme: "dark", source: committed });
+  const session = state().session;
+  expect(session).not.toBeNull();
+  await stopStream(2);
+  expect(state()).toMatchObject({ session, source: committed, theme: "dark" });
+  expect(serialize(figma.currentPage.children)).toContain("Committed");
+});
+
 test("queries and mutations publish loading and retry on both plugin surfaces", async () => {
   function delayedTool() {
     const calls: {
