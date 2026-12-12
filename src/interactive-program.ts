@@ -1,7 +1,6 @@
 import { ACTION_STEPS, mergeStatements, split, tokenize, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { TableDraft } from "./editable-table";
-import type { FormValidation } from "./form-validation";
 import { FigmaLibrary } from "./figma-library";
 import { prepareInteractions } from "./interactions";
 import { evaluateProgram } from "./language";
@@ -57,7 +56,7 @@ export class InteractiveProgram {
   private mounted = false;
   private unsubscribe?: () => void;
   private errors: OpenUIError[] = [];
-  private readonly validation: FormValidation = { edited: new Set(), submitted: new Set() };
+  private readonly showFieldErrors = new Set<string>();
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
   private readonly dismissals = new Map<string, { timer: ReturnType<typeof setTimeout>; dismiss: () => void }>();
   private readonly tableDrafts = new Map<string, TableDraft>();
@@ -77,7 +76,7 @@ export class InteractiveProgram {
     return this.currentSource;
   }
 
-  applyPatch(patch: string): PatchResult {
+  async applyPatch(patch: string, paint: (view: ReturnType<InteractiveProgram["render"]>) => Promise<void>): Promise<PatchResult> {
     const base = mergeStatements("", this.currentSource);
     const merged = mergeStatements(base, patch);
     if (merged === base) return { status: "unchanged" };
@@ -93,6 +92,12 @@ export class InteractiveProgram {
         if (result.rootExpression) this.runtime.render(this.source, false);
         return { status: "rejected", errors };
       }
+    }
+    try {
+      await paint(this.render(merged));
+    } catch (error) {
+      this.render();
+      throw error;
     }
     this.currentSource = merged;
     return { status: "applied" };
@@ -133,13 +138,13 @@ export class InteractiveProgram {
     }
   }
 
-  render() {
-    this.runtime.render(this.source, false);
+  render(source = this.source) {
+    this.runtime.render(source, false);
     this.runtime.commit();
-    const { tree: { root }, view } = this.runtime.render(this.source, false);
+    const { tree: { root }, view } = this.runtime.render(source, false);
     this.runtime.commit();
     this.currentView = view;
-    const display = root && prepareInteractions(root, view, this.validation, this.tableDrafts);
+    const display = root && prepareInteractions(root, view, this.showFieldErrors, this.tableDrafts);
     this.updateDismissals(display ? display.dismissals : undefined);
     this.edits = display?.edits ?? new Map();
     const parsed = this.runtime.getParseResult();

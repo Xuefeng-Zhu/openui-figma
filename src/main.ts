@@ -17,7 +17,8 @@ interface Surface {
   rejectedDiagnostics?: OpenUIError[];
 }
 
-const api: FigmaAPI = figma;
+const host = figma;
+const api: FigmaAPI = host;
 const images = new ImageFills(api, (source) => post({ type: "load-image", source }));
 const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
@@ -39,11 +40,19 @@ interface QueuedPreview {
 let queuedPreview: QueuedPreview | undefined;
 let pending = Promise.resolve();
 let nextSession = 0;
-let selectionPage = figma.currentPage.id;
+let selectionPage = host.currentPage.id;
 let lastAction: string | undefined;
+let lastDiagnostics: string | undefined;
 
 function post(message: PluginMessage) {
-  figma.ui.postMessage(message);
+  host.ui.postMessage(message);
+}
+
+function publishDiagnostics(errors: OpenUIError[]) {
+  const key = JSON.stringify(errors);
+  if (key === lastDiagnostics) return;
+  lastDiagnostics = key;
+  post({ type: "diagnostics", errors });
 }
 
 function report(text: string, error = false, id?: number) {
@@ -67,10 +76,10 @@ function surfaceFor(page: NativePage) {
 }
 
 function publishState() {
-  const id = figma.currentPage.id;
+  const id = host.currentPage.id;
   const surface = pages.get(id);
   const view = stream?.page.id === id ? undefined : surface?.view;
-  post({ type: "diagnostics", errors: stream?.page.id === id ? stream.diagnostics : surface?.rejectedDiagnostics ?? surface?.view?.errors ?? [] });
+  publishDiagnostics(stream?.page.id === id ? stream.diagnostics : surface?.rejectedDiagnostics ?? surface?.view?.errors ?? []);
   post({
     type: "canvas-state", session: view ? surface?.program?.id ?? null : null,
     fields: view?.fields ?? [], state: view?.state ?? {}, tools: view?.tools ?? [],
@@ -82,10 +91,13 @@ function publishState() {
 function handleAction(source: string, event: ActionEvent) {
   if (event.type === BuiltinActionType.ContinueConversation) {
     const text = event.humanFriendlyMessage.trim();
-    if (text) post({ type: "to-assistant", action: { source, text, context: event.params.context, formState: event.formState } });
+    if (text) post({
+      type: "to-assistant",
+      action: { source, text, context: event.params.context, formState: event.formState, formName: event.formName },
+    });
   } else if (event.type === BuiltinActionType.OpenUrl) {
     const url = event.params.url;
-    if (typeof url === "string" && /^https?:\/\/[^\s/]+/i.test(url)) figma.openExternal(url);
+    if (typeof url === "string" && /^https?:\/\/[^\s/]+/i.test(url)) host.openExternal(url);
     else report("OpenUrl requires an HTTP or HTTPS link.", true);
   } else {
     const handler = pluginLibrary.handlerFor(event.type);
@@ -99,15 +111,19 @@ function handleAction(source: string, event: ActionEvent) {
 async function redraw(page: NativePage, surface: Surface, program: InteractiveProgram) {
   if (surface.program !== program || stream?.page.id === page.id || page.removed) return;
   const view = program.render();
-  const canvas = await surface.renderer.render(view.root, renderOptions(surface.theme, program, view));
-  if (canvas && canvas.getPluginData(canvasKey) !== "1") canvas.setPluginData(canvasKey, "1");
   const previousError = surface.view?.errors[0]?.message;
-  surface.view = view;
-  if (page.id === figma.currentPage.id) {
+  await paintCommitted(surface, program, view);
+  if (page.id === host.currentPage.id) {
     const error = view.errors[0]?.message;
     if (error !== previousError) report(error ?? "Canvas updated.", !!error);
     publishState();
   }
+}
+
+async function paintCommitted(surface: Surface, program: InteractiveProgram, view: ReturnType<InteractiveProgram["render"]>) {
+  const canvas = await surface.renderer.render(view.root, renderOptions(surface.theme, program, view));
+  if (canvas && canvas.getPluginData(canvasKey) !== "1") canvas.setPluginData(canvasKey, "1");
+  surface.view = view;
 }
 
 function scheduleUpdate(page: NativePage, surface: Surface, program: InteractiveProgram) {
@@ -133,7 +149,7 @@ async function activate(page: NativePage, surface: Surface, program: Interactive
   const completion = action();
   if (completion) {
     void completion.catch((error: unknown) => {
-      if (surface.program === program && figma.currentPage.id === page.id && !stream) {
+      if (surface.program === program && host.currentPage.id === page.id && !stream) {
         report(error instanceof Error ? error.message : "The action failed.", true);
       }
     }).finally(() => scheduleUpdate(page, surface, program));
@@ -149,7 +165,7 @@ interface RenderRequest {
 
 async function renderSource(page: NativePage, source: string, theme: Theme, request: RenderRequest = {}) {
   const { placement, id, preview } = request;
-  const origin = placement === "selection" ? selectionOrigin(figma.currentPage.selection) : undefined;
+  const origin = placement === "selection" ? selectionOrigin(host.currentPage.selection) : undefined;
   if (placement === "selection" && !origin) {
     report("Select a layer before rendering at the selection.", true);
     return;
@@ -162,7 +178,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   if (!view.root && !view.waitingForRoot) {
     program.dispose();
     surfaceFor(page).rejectedDiagnostics = view.errors;
-    if (page.id === figma.currentPage.id) publishState();
+    if (page.id === host.currentPage.id) publishState();
     report(view.errors[0]?.message || "No component could be rendered. Try starting with root = Stack([...]).", true, id);
     return;
   }
@@ -206,7 +222,7 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
   surface.theme = theme;
   surface.rejectedDiagnostics = undefined;
   surface.view = view;
-  if (figma.currentPage.id === page.id) {
+  if (host.currentPage.id === page.id) {
     if (canvas) api.viewport.scrollAndZoomIntoView([canvas]);
     publishState();
   }
@@ -222,15 +238,15 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
   const surface = pages.get(page.id);
   const program = surface?.program;
   if (!surface || program?.id !== session) {
-    if (id !== undefined && figma.currentPage.id === page.id) publishState();
+    if (id !== undefined && host.currentPage.id === page.id) publishState();
     report("Render a program on this page before applying a patch.", true, id);
     return;
   }
-  const result = program.applyPatch(source);
+  const result = await program.applyPatch(source, (view) => paintCommitted(surface, program, view));
   if (result.status === "rejected") {
     surface.rejectedDiagnostics = result.errors;
     if (id !== undefined) await redraw(page, surface, program);
-    else if (figma.currentPage.id === page.id) publishState();
+    else if (host.currentPage.id === page.id) publishState();
     report(result.errors[0]?.message ?? "The patch leaves no component to render.", true, id);
     return;
   }
@@ -240,8 +256,10 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
     return;
   }
   surface.rejectedDiagnostics = undefined;
-  await redraw(page, surface, program);
-  if (page.id === figma.currentPage.id) post({ type: "program-source", source: program.source });
+  if (page.id === host.currentPage.id) {
+    publishState();
+    post({ type: "program-source", source: program.source });
+  }
   const issues = surface.view?.errors.filter(({ source }) => source === "parser" || source === "runtime").length ?? 0;
   report(issues ? `Applied patch with ${issues} issue${issues === 1 ? "" : "s"}.` : "Patch applied.", !!issues, id);
 }
@@ -249,7 +267,7 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
 async function resumeSurface(page: NativePage) {
   const surface = pages.get(page.id);
   if (surface?.program) await redraw(page, surface, surface.program);
-  else if (figma.currentPage.id === page.id) publishState();
+  else if (host.currentPage.id === page.id) publishState();
 }
 
 async function discardPreview({ preview, page }: Stream) {
@@ -257,11 +275,11 @@ async function discardPreview({ preview, page }: Stream) {
   const staged = preview.canvas;
   await preview.render(null);
   const committed = pages.get(page.id)?.renderer.canvas;
-  if (staged && committed && figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([committed]);
+  if (staged && committed && host.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([committed]);
 }
 
 function canvasCommand(command: "clear" | "detach") {
-  const page = figma.currentPage;
+  const page = host.currentPage;
   const surface = pages.get(page.id);
   const currentId = surface?.renderer.canvas?.id;
   const canvas = findCanvas(page, currentId);
@@ -289,15 +307,15 @@ function actionTarget(page: PageNode): string | undefined {
   }
 }
 
-figma.on("currentpagechange", () => {
-  const page = figma.currentPage;
+host.on("currentpagechange", () => {
+  const page = host.currentPage;
   selectionPage = page.id;
   lastAction = actionTarget(page);
   publishState();
 });
 
-figma.on("selectionchange", () => {
-  const page = figma.currentPage;
+host.on("selectionchange", () => {
+  const page = host.currentPage;
   const id = actionTarget(page);
   if (selectionPage !== page.id) {
     selectionPage = page.id;
@@ -311,7 +329,7 @@ figma.on("selectionchange", () => {
   const program = surface?.program;
   if (!id || !surface || !program) return;
   void enqueue(async () => {
-    if (surface.program !== program || stream?.page.id === page.id || figma.currentPage.id !== page.id) return;
+    if (surface.program !== program || stream?.page.id === page.id || host.currentPage.id !== page.id) return;
     await activate(page, surface, program, surface.renderer.actionFor(id));
   });
 });
@@ -335,7 +353,7 @@ async function paintPreview(message: PreviewMessage) {
           canvas.x = committed.x + committed.width + 32;
           canvas.y = committed.y;
         }
-        if (figma.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
+        if (host.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
       }
     } catch (error) {
       await discardPreview(active);
@@ -343,7 +361,7 @@ async function paintPreview(message: PreviewMessage) {
       throw error;
     }
   }
-  if (page.id === figma.currentPage.id) post({ type: "diagnostics", errors: active.diagnostics });
+  if (page.id === host.currentPage.id) publishDiagnostics(active.diagnostics);
 }
 
 function queuePreview(message: PreviewMessage): Promise<void> | undefined {
@@ -363,7 +381,7 @@ function queuePreview(message: PreviewMessage): Promise<void> | undefined {
   return batch.completion;
 }
 
-figma.ui.onmessage = (message: unknown) => {
+host.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
   if (message.type === "stream-preview") return queuePreview(message);
   if (message.type === "stream-end") {
@@ -383,19 +401,19 @@ figma.ui.onmessage = (message: unknown) => {
         images.receive(message.source, message.bytes);
         break;
       case "get-settings": {
-        const saved: unknown = await figma.clientStorage.getAsync(settingsKey);
+        const saved: unknown = await host.clientStorage.getAsync(settingsKey);
         post({ type: "library", spec: pluginLibrary.toSpec(), tools: pluginLibrary.getToolSpecs() });
         post({ type: "settings", settings: isSettings(saved) ? saved : defaultSettings, saved: false });
         break;
       }
       case "save-settings": {
-        await figma.clientStorage.setAsync(settingsKey, message.settings);
+        await host.clientStorage.setAsync(settingsKey, message.settings);
         post({ type: "settings", settings: message.settings, saved: true });
         break;
       }
       case "render":
         if (stream) report("Finish the current stream before rendering another program.", true);
-        else await renderSource(figma.currentPage, message.source, message.theme, { placement: message.placement });
+        else await renderSource(host.currentPage, message.source, message.theme, { placement: message.placement });
         break;
       case "canvas-command":
         if (stream) report("Finish the current stream before changing the canvas.", true);
@@ -403,10 +421,10 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       case "apply-patch":
         if (stream) report("Finish the current stream before applying a patch.", true);
-        else await applyPatch(figma.currentPage, message.session, message.source);
+        else await applyPatch(host.currentPage, message.session, message.source);
         break;
       case "retry-tool": {
-        const page = figma.currentPage;
+        const page = host.currentPage;
         const surface = pages.get(page.id);
         const program = surface?.program;
         if (surface && program?.id === message.session && stream?.page.id !== page.id) {
@@ -415,7 +433,7 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "set-theme": {
-        const page = figma.currentPage;
+        const page = host.currentPage;
         const surface = pages.get(page.id);
         const program = surface?.program;
         if (surface && program?.id === message.session && stream?.page.id !== page.id) {
@@ -425,7 +443,7 @@ figma.ui.onmessage = (message: unknown) => {
         break;
       }
       case "edit-field": {
-        const page = figma.currentPage;
+        const page = host.currentPage;
         const surface = pages.get(page.id);
         if (surface?.program?.id === message.session && stream?.page.id !== page.id) {
           surface.program.edit(message.field, message.value);
@@ -435,7 +453,7 @@ figma.ui.onmessage = (message: unknown) => {
       }
       case "stream-start":
         if (stream) await discardPreview(stream);
-        stream = { id: message.id, page: figma.currentPage, theme: message.theme, patchSession: message.patchSession, diagnostics: [] };
+        stream = { id: message.id, page: host.currentPage, theme: message.theme, patchSession: message.patchSession, diagnostics: [] };
         publishState();
         break;
       case "stream-end": {
@@ -470,4 +488,4 @@ figma.ui.onmessage = (message: unknown) => {
   }, "id" in message ? message.id : undefined);
 };
 
-figma.showUI(__html__, { width: 420, height: 620, themeColors: true });
+host.showUI(__html__, { width: 420, height: 620, themeColors: true });

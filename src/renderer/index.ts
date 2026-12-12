@@ -17,7 +17,7 @@ export interface RenderOptions extends Pick<ComponentOptions, "actions" | "field
 
 export class FigmaRenderer {
   private layers: ReturnType<typeof reconcile> = new Map();
-  private readonly activations = new Map<string, Activation>();
+  private activations = new Map<string, Activation>();
   private pending = Promise.resolve();
 
   constructor(
@@ -40,7 +40,6 @@ export class FigmaRenderer {
     const update = this.pending.then(async () => {
       if (streaming && !root) return null;
       const palette = resolvePalette(theme, { ...this.library?.getThemeTokens(theme), ...tokens });
-      if (root || tools.length) await loadFonts(this.api);
       const children = root ? [componentView(root, root.statementId ?? root.componentId ?? "root", palette, undefined, { ...components, library: this.library })] : [];
       for (const tool of tools) {
         if (tool.status === "success") continue;
@@ -63,13 +62,21 @@ export class FigmaRenderer {
           description: "Generated OpenUI canvas",
         },
       ] : [];
-      this.activations.clear();
+      if (views.length) await loadFonts(this.api, views);
       const created: NativeNode[] = [];
+      const obsolete: NativeNode[] = [];
+      const actions = new Map<string, Activation>();
+      const update: (() => void)[] = [];
       try {
-        this.layers = reconcile(
-          { api: this.api, images: this.images, loadImages: !streaming, actions: this.activations, created },
+        // Allocate and style the new nodes before modifying any retained layer.
+        const layers = reconcile(
+          { api: this.api, images: this.images, loadImages: !streaming, actions, created, update, obsolete },
           this.page, this.layers, views,
         );
+        for (const apply of update) apply();
+        for (const node of obsolete) node.remove();
+        this.layers = layers;
+        this.activations = actions;
       } catch (error) {
         for (const node of created.reverse()) if (!node.removed) node.remove();
         throw error;

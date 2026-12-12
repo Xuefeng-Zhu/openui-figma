@@ -3,7 +3,7 @@ import {
 } from "@openuidev/lang-core";
 import type { RendererView } from "@openuidev/lang-core/runtime";
 import { prepareTable, type TableControls, type TableDraft } from "./editable-table";
-import { fieldError, isSubmission, type FormValidation } from "./form-validation";
+import { fieldError, isSubmission } from "./form-validation";
 import type { FieldValue, PanelField } from "./protocol";
 import { clamp, elements, list, number, record, text } from "./renderer/values";
 import type { Activation } from "./renderer/view";
@@ -20,12 +20,12 @@ const groups = new Map<string, { key: string; label: string; multiple?: boolean 
   OptionCards: { key: "value", label: "title", multiple: true },
 }));
 
-export function prepareInteractions(root: ElementNode, view: RendererView, validation: FormValidation, drafts: Map<string, TableDraft>) {
+export function prepareInteractions(root: ElementNode, view: RendererView, showFieldErrors: Set<string>, drafts: Map<string, TableDraft>) {
   const actions = new Map<ElementNode, Activation>();
   const edits = new Map<string, Edit>();
   const fields: PanelField[] = [];
   const fieldErrors = new Map<ElementNode, string>();
-  const invalidForms = new Set<string>();
+  const invalidForms = new Map<string, string[]>();
   const dismissals = new Map<string, () => void>();
   const tables = new Map<ElementNode, TableControls>();
 
@@ -57,8 +57,11 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
     if (typeName === "Button" || typeName === "IconButton" || Array.isArray(action?.steps)) {
       actions.set(node, () => {
         if (scope && isSubmission(raw.variant, action)) {
-          validation.submitted.add(scope.path);
-          if (invalidForms.has(scope.path)) return;
+          const invalid = invalidForms.get(scope.path);
+          if (invalid) {
+            for (const key of invalid) showFieldErrors.add(key);
+            return;
+          }
         }
         return view.triggerAction(text(raw.label ?? raw.title ?? raw.name ?? raw.text), form, action ?? undefined);
       });
@@ -118,7 +121,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
       const field: Field = {
         ...stateField,
         setValue(next) {
-          validation.edited.add(key);
+          showFieldErrors.add(key);
           stateField.setValue(next);
         },
       };
@@ -169,12 +172,16 @@ export function prepareInteractions(root: ElementNode, view: RendererView, valid
       }
       const error = fieldError(props.value, parseStructuredRules(props.rules));
       if (error) {
-        if (scope) invalidForms.add(scope.path);
-        if (validation.edited.has(key) || (scope && validation.submitted.has(scope.path))) {
+        if (scope) {
+          const invalid = invalidForms.get(scope.path);
+          if (invalid) invalid.push(key);
+          else invalidForms.set(scope.path, [key]);
+        }
+        if (showFieldErrors.has(key)) {
           fieldErrors.set(node, error);
           if (fields.length > firstField) fields[firstField].error = error;
         }
-      }
+      } else showFieldErrors.delete(key);
     }
     return node;
   }

@@ -4,7 +4,7 @@ import { any, object } from "zod/v4";
 export interface LibraryDescription {
   root?: string;
   schema: LibraryJSONSchema;
-  components: Record<string, { signature: string; description: string }>;
+  components: Record<string, { signature: string; description: string; reactiveProps?: readonly string[] }>;
 }
 
 export type FunctionImplementation = (params: Record<string, unknown>) => unknown;
@@ -30,17 +30,20 @@ export function libraryFromDescription(
   }
   const nativeLibrary = createLibrary({
     root,
-    components: Object.entries(components).map(([name, { signature, description }]) => {
-      const bindable = new Set<string>();
-      const bindingPattern = /(\w+)\??: \$binding</g;
-      for (let match = bindingPattern.exec(signature); match; match = bindingPattern.exec(signature)) {
-        bindable.add(match[1]);
+    components: Object.entries(components).map(([name, { signature, description, reactiveProps }]) => {
+      const bindable = new Set(bindings ? reactiveProps : undefined);
+      if (bindings && reactiveProps === undefined) {
+        // Older custom registrations declared bindings in their signature.
+        const bindingPattern = /(\w+)\??: \$binding</g;
+        for (let match = bindingPattern.exec(signature); match; match = bindingPattern.exec(signature)) {
+          bindable.add(match[1]);
+        }
       }
       const properties = schema.$defs?.[name]?.properties ?? {};
       const shape: Record<string, ReturnType<typeof any>> = {};
       for (const key of Object.keys(properties)) {
         const prop = any();
-        if (bindings && bindable.has(key)) markReactive(prop);
+        if (bindable.has(key)) markReactive(prop);
         shape[key] = prop;
       }
       return defineComponent({ name, description, props: object(shape), component: null });

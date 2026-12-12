@@ -45,8 +45,10 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?:
 
 function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
   // Lang Core reports enum failures as type mismatches, including for a closed statement in a live stream.
+  // An unresolved reference is materialized as null until its statement arrives.
   const diagnostics = streaming
     ? result.meta.errors.filter(({ code, message }) => code !== "no-root" &&
+      !(code === "null-required" && result.meta.unresolved.length) &&
       !(code === "type-mismatch" && message.includes('" expects one of [')))
     : result.meta.errors;
   const errors = enrichErrors(diagnostics, library.toJSONSchema(), Object.keys(library.components));

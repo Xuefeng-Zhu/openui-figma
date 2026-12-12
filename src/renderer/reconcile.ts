@@ -3,27 +3,41 @@ import { imageIdKey, type ImageFills } from "./images";
 import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
 
 type Parent = NativeFrame | NativePage;
+type Stretch = "row" | "column";
 interface Mounted {
   node: NativeNode;
   signature?: string;
   children: Map<string, Mounted>;
+  stretch?: Stretch;
 }
 
 const regular: FontName = { family: "Inter", style: "Regular" };
 const bold: FontName = { family: "Inter", style: "Bold" };
+const italic: FontName = { family: "Inter", style: "Italic" };
+const boldItalic: FontName = { family: "Inter", style: "Bold Italic" };
 const fonts = new WeakMap<FigmaAPI, Promise<void>>();
+const italicFonts = new WeakMap<FigmaAPI, Promise<void>>();
 
-export function loadFonts(api: FigmaAPI): Promise<void> {
-  const existing = fonts.get(api);
+function loadFontPair(api: FigmaAPI, cache: WeakMap<FigmaAPI, Promise<void>>, pair: FontName[]): Promise<void> {
+  const existing = cache.get(api);
   if (existing) return existing;
-  const pending = Promise.all([api.loadFontAsync(regular), api.loadFontAsync(bold)])
-    .then(() => undefined)
-    .catch((error: unknown) => {
-      fonts.delete(api);
-      throw error;
-    });
-  fonts.set(api, pending);
+  const pending = Promise.all(pair.map((font) => api.loadFontAsync(font))).then(() => undefined, (error: unknown) => {
+    cache.delete(api);
+    throw error;
+  });
+  cache.set(api, pending);
   return pending;
+}
+
+export async function loadFonts(api: FigmaAPI, views: View[]) {
+  function usesItalic(view: View): boolean {
+    if (view.kind === "frame") return view.children.some(usesItalic);
+    return view.kind === "text" && !!view.spans?.some(({ kind }) => kind === "italic");
+  }
+  await Promise.all([
+    loadFontPair(api, fonts, [regular, bold]),
+    views.some(usesItalic) ? loadFontPair(api, italicFonts, [italic, boldItalic]) : undefined,
+  ]);
 }
 
 const nodeTypes = { frame: "FRAME", text: "TEXT", rect: "RECTANGLE", ellipse: "ELLIPSE", vector: "VECTOR" };
@@ -38,7 +52,7 @@ function create(api: FigmaAPI, view: PaintedLayer): NativeNode {
   }
 }
 
-function styleFrame(node: NativeFrame, view: FrameLayer) {
+function styleFrame(node: NativeFrame, view: FrameLayer, stretch?: Stretch) {
   const { style } = view;
   const layout = style.layout === "row" ? "HORIZONTAL" : style.layout === "free" ? "NONE" : "VERTICAL";
   if (node.layoutMode === "HORIZONTAL" && node.layoutWrap === "WRAP" && layout !== "HORIZONTAL") {
@@ -66,20 +80,23 @@ function styleFrame(node: NativeFrame, view: FrameLayer) {
   if (wrap) node.counterAxisSpacing = node.itemSpacing;
   node.primaryAxisAlignItems = style.justify ?? "MIN";
   node.counterAxisAlignItems = style.align === "BASELINE" && !horizontal ? "MIN" : style.align ?? "MIN";
-  node.primaryAxisSizingMode = (horizontal ? style.width : style.height) === undefined ? "AUTO" : "FIXED";
-  node.counterAxisSizingMode = (horizontal ? style.height : style.width) === undefined ? "AUTO" : "FIXED";
+  const parentStretchAxis = stretch === "row" ? "height" : stretch === "column" ? "width" : undefined;
+  const primary = horizontal ? "width" : "height";
+  const counter = horizontal ? "height" : "width";
+  node.primaryAxisSizingMode = style[primary] === undefined && parentStretchAxis !== primary ? "AUTO" : "FIXED";
+  node.counterAxisSizingMode = style[counter] === undefined && parentStretchAxis !== counter ? "AUTO" : "FIXED";
 }
 
 function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
   const { node } = mounted;
-  const signature = JSON.stringify(view.kind === "frame" ? { ...view, children: undefined } : view);
+  const signature = JSON.stringify([mounted.stretch, view.kind === "frame" ? { ...view, children: undefined } : view]);
   if (mounted.signature === signature) return;
   node.name = view.name;
   node.visible = view.visible ?? (view.kind === "frame" ? view.style.visible : undefined) ?? true;
   node.setPluginData(descriptionKey, view.description ?? "");
   if (node.type === "FRAME" && view.kind === "frame") {
     node.setPluginData(statementKey, view.statementId ?? "");
-    styleFrame(node, view);
+    styleFrame(node, view, mounted.stretch);
   } else if (node.type === "TEXT" && view.kind === "text") {
     node.fontName = view.bold ? bold : regular;
     node.fontSize = view.size;
@@ -93,6 +110,16 @@ function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
       node.textAutoResize = "WIDTH_AND_HEIGHT";
     }
     node.characters = view.text;
+    if (view.spans && view.text.length) {
+      node.setRangeHyperlink(0, view.text.length, null);
+      for (const span of view.spans) {
+        if (span.kind === "link") node.setRangeHyperlink(span.start, span.end, { type: "URL", value: span.url });
+        else {
+          const font = span.kind === "bold" ? bold : view.bold ? boldItalic : italic;
+          node.setRangeFontName(span.start, span.end, font);
+        }
+      }
+    }
     // Changing characters can update the automatic layer name.
     node.name = view.name;
   } else if ((node.type === "RECTANGLE" || node.type === "ELLIPSE" || node.type === "VECTOR") &&
@@ -134,6 +161,8 @@ interface ReconcileContext {
   loadImages: boolean;
   actions: Map<string, Activation>;
   created: NativeNode[];
+  update: (() => void)[];
+  obsolete: NativeNode[];
 }
 
 export function reconcile(
@@ -142,8 +171,9 @@ export function reconcile(
   previous: Map<string, Mounted>,
   views: View[],
   background?: RGB,
+  stretch?: Stretch,
 ): Map<string, Mounted> {
-  const { api, images, loadImages, actions, created } = context;
+  const { api, images, loadImages, actions, created, update, obsolete } = context;
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
   for (const view of views) {
@@ -162,35 +192,55 @@ export function reconcile(
 
   const next = new Map<string, Mounted>();
   for (const [key, view] of order) {
-    let mounted = previous.get(key);
+    const existing = previous.get(key);
+    let mounted: Mounted;
     if (view.kind === "retain") {
-      if (!mounted || mounted.node.removed) continue;
-      if (view.visible !== undefined && view.visible !== mounted.node.visible) {
-        mounted.node.visible = view.visible;
+      if (!existing || existing.node.removed) continue;
+      mounted = { ...existing };
+      const { visible } = view;
+      if (visible !== undefined && visible !== mounted.node.visible) {
+        update.push(() => { mounted.node.visible = visible; });
         mounted.signature = undefined;
       }
-    } else if (!mounted || mounted.node.removed || mounted.node.type !== nodeTypes[view.kind]) {
-      if (mounted && !mounted.node.removed) mounted.node.remove();
-      mounted = { node: create(api, view), children: new Map() };
+    } else if (!existing || existing.node.removed || existing.node.type !== nodeTypes[view.kind]) {
+      if (existing && !existing.node.removed) obsolete.push(existing.node);
+      mounted = { node: create(api, view), children: new Map(), stretch };
       created.push(mounted.node);
+      applyStyle(images, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
+    } else {
+      mounted = { ...existing, stretch };
     }
     const index = next.size;
-    if (parent.children[start + index]?.id !== mounted.node.id) {
-      parent.insertChild(start + index, mounted.node);
-    }
+    update.push(() => {
+      if (parent.children[start + index]?.id !== mounted.node.id) {
+        parent.insertChild(start + index, mounted.node);
+      }
+    });
     if (view.kind !== "retain") {
-      applyStyle(images, mounted, view.kind === "text" && background ? legibleText(view, background) : view);
+      if (mounted.node === existing?.node) {
+        if (existing.stretch && existing.stretch !== stretch) {
+          update.push(() => { mounted.node.layoutAlign = "INHERIT"; });
+        }
+        const styled = view.kind === "text" && background ? legibleText(view, background) : view;
+        update.push(() => applyStyle(images, mounted, styled));
+      }
+      if (stretch && (mounted.node !== existing?.node || existing.stretch !== stretch)) {
+        update.push(() => { mounted.node.layoutAlign = "STRETCH"; });
+      }
       if (mounted.node.type === "FRAME" && view.kind === "frame") {
         if (view.activate) actions.set(mounted.node.id, view.activate);
-        mounted.children = reconcile(context, mounted.node, mounted.children, view.children, view.style.fill ?? background);
+        const childStretch = view.style.stretchChildren && view.style.layout !== "free" ? view.style.layout ?? "column" : undefined;
+        mounted.children = reconcile(context, mounted.node, mounted.children, view.children, view.style.fill ?? background, childStretch);
       } else if (loadImages && mounted.node.type === "RECTANGLE" && view.kind === "rect" && view.image) {
-        images.load(mounted.node, view.image.src);
+        const { node } = mounted;
+        const { src } = view.image;
+        update.push(() => images.load(node, src));
       }
     }
     next.set(key, mounted);
   }
   for (const [key, mounted] of previous) {
-    if (!next.has(key) && !mounted.node.removed) mounted.node.remove();
+    if (!next.has(key) && !mounted.node.removed) obsolete.push(mounted.node);
   }
   return next;
 }

@@ -14,15 +14,44 @@ const xy = (x: number, y: number): XY => [x, y];
 const colorFor = ({ chart }: Palette, index: number) => chart[index % chart.length];
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-function path(key: string, points: XY[], stroke?: RGB, fill?: RGB, closed = false) {
+function path(key: string, points: XY[], stroke?: RGB, fill?: RGB, closed = false, curve?: { smooth: boolean; baseline?: number }) {
   let left = points[0][0];
-  let top = points[0][1];
+  const baseline = curve?.baseline;
+  let top = Math.min(points[0][1], baseline ?? Infinity);
   for (const [x, y] of points) {
     left = Math.min(left, x);
     top = Math.min(top, y);
   }
-  const data = points.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${round(x - left)} ${round(y - top)}`).join(" ");
+  const point = (x: number, y: number) => `${round(x - left)} ${round(y - top)}`;
+  const slopes = curve?.smooth && points.length > 2 ? monotoneSlopes(points) : undefined;
+  let data = `M ${point(...points[0])}`;
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i];
+    if (slopes) {
+      const [previousX, previousY] = points[i - 1];
+      const offset = (x - previousX) / 3;
+      data += ` C ${point(previousX + offset, previousY + offset * slopes[i - 1])} ${point(x - offset, y - offset * slopes[i])} ${point(x, y)}`;
+    } else {
+      data += ` L ${point(x, y)}`;
+    }
+  }
+  if (baseline !== undefined) data += ` L ${point(points[points.length - 1][0], baseline)} L ${point(points[0][0], baseline)}`;
   return { ...vector(key, closed ? `${data} Z` : data, stroke, fill), position: { x: left, y: top } };
+}
+
+// Steffen's monotone tangents for the evenly spaced samples in a connected series.
+function monotoneSlopes(points: XY[]): number[] {
+  const segments = points.slice(1).map(([x, y], i) => (y - points[i][1]) / (x - points[i][0]));
+  const interior = segments.slice(1).map((right, i) => {
+    const left = segments[i];
+    if (Math.sign(left) !== Math.sign(right)) return 0;
+    return Math.sign(left) * Math.min(2 * Math.abs(left), 2 * Math.abs(right), Math.abs((left + right) / 2));
+  });
+  return [
+    (3 * segments[0] - interior[0]) / 2,
+    ...interior,
+    (3 * segments[segments.length - 1] - interior[interior.length - 1]) / 2,
+  ];
 }
 
 function normalize<T extends number | null>(rows: T[][]): (number | T)[][] {
@@ -100,10 +129,11 @@ function bars(rows: (number | null)[][], height: number, stacked: boolean, horiz
   return marks;
 }
 
-function connected(series: Dataset[], count: number, height: number, area: boolean, step: boolean, palette: Palette): View[] {
+function connected(series: Dataset[], count: number, height: number, area: boolean, variant: unknown, palette: Palette): View[] {
   const [low, high] = extent(series.map((item) => item.values), false);
   const y = (value: number) => height - (value - low) / (high - low) * height;
   const baseline = y(0);
+  const smooth = variant !== "linear" && variant !== "step";
   const marks: View[] = [rect("Zero axis", WIDTH, 1, palette.border, 0, 0, clamp(baseline, 0, height - 1))];
   series.forEach((dataset, seriesIndex) => {
     let run: XY[] = [];
@@ -116,10 +146,9 @@ function connected(series: Dataset[], count: number, height: number, area: boole
         marks.push(ellipse(key, 6, 6, color, run[0][0] - 3, run[0][1] - 3));
       } else {
         if (area && run.some((point) => point[1] !== baseline)) {
-          const last = run[run.length - 1];
-          marks.push({ ...path(`${key} area`, [xy(run[0][0], baseline), ...run, xy(last[0], baseline)], undefined, color, true), opacity: 0.2 });
+          marks.push({ ...path(`${key} area`, run, undefined, color, true, { smooth, baseline }), opacity: 0.2 });
         }
-        marks.push(path(key, run, color));
+        marks.push(path(key, run, color, undefined, false, { smooth }));
       }
       run = [];
     }
@@ -131,7 +160,7 @@ function connected(series: Dataset[], count: number, height: number, area: boole
       }
       const x = count === 1 ? WIDTH / 2 : i / (count - 1) * WIDTH;
       if (!run.length) start = i;
-      else if (step) run.push(xy(x, run[run.length - 1][1]));
+      else if (variant === "step") run.push(xy(x, run[run.length - 1][1]));
       run.push(xy(x, y(value)));
     }
     draw();
@@ -140,7 +169,7 @@ function connected(series: Dataset[], count: number, height: number, area: boole
 }
 
 function radar(series: Dataset[], count: number, height: number, palette: Palette): View[] {
-  if (count < 3) return connected(series, count, height, false, false, palette);
+  if (count < 3) return connected(series, count, height, false, "linear", palette);
   const [low, high] = extent(series.map((item) => item.values), false);
   const radius = Math.min(WIDTH, height) / 2 - 5;
   function at(i: number, ratio: number): XY {
@@ -240,7 +269,7 @@ export function chartView(element: ElementNode, palette: Palette, seriesLayers: 
   } else if (isProportional) {
     marks = proportions(values, kind, props.variant === "donut", semi, height, palette);
   } else {
-    marks = connected(series, count, height, kind === "AreaChart", props.variant === "step", palette);
+    marks = connected(series, count, height, kind === "AreaChart", props.variant, palette);
   }
 
   const names = isProportional ? values.map((value, i) => `${categories[i] || `Value ${i + 1}`}  ${value}`)

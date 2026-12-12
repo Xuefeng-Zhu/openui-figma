@@ -6,7 +6,7 @@ import { chartView } from "./charts";
 import { clamp, elements, list, number, record, text } from "./values";
 import {
   elementFrame, ellipse, frame, label, nativeImage, rect,
-  type Activation, type FrameStyle, type Palette, type View,
+  type Activation, type FrameStyle, type Palette, type TextSpan, type View,
 } from "./view";
 
 interface ItemState {
@@ -44,6 +44,7 @@ function layout(props: ElementNode["props"]): FrameStyle {
     layout: props.direction === "row" ? "row" : "column",
     gap: gap(props.gap, 12),
     align: props.align === "center" ? "CENTER" : props.align === "end" ? "MAX" : props.align === "baseline" ? "BASELINE" : "MIN",
+    stretchChildren: props.align === "stretch",
     justify: props.justify === "center" ? "CENTER" : props.justify === "end" ? "MAX" :
       ["between", "around", "evenly"].includes(text(props.justify)) ? "SPACE_BETWEEN" : "MIN",
     wrap,
@@ -61,6 +62,27 @@ function tone(variant: unknown, p: Palette): RGB {
   }
 }
 
+function markdownInline(source: string) {
+  const pattern = /\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`/g;
+  const spans: TextSpan[] = [];
+  let content = "";
+  let cursor = 0;
+  for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
+    const [token, link, url, bold, italic, code] = match;
+    content += source.slice(cursor, match.index);
+    const start = content.length;
+    content += link ?? bold ?? italic ?? code;
+    const end = content.length;
+    if (url && /^(?:https?:\/\/[^\s/?#]+(?:[/?#]\S*)?|mailto:[^\s@]+@[^\s@]+)$/i.test(url)) {
+      spans.push({ start, end, kind: "link", url });
+    }
+    else if (bold) spans.push({ start, end, kind: "bold" });
+    else if (italic) spans.push({ start, end, kind: "italic" });
+    cursor = match.index + token.length;
+  }
+  return { content: content + source.slice(cursor), spans };
+}
+
 function markdown(source: string, p: Palette): View[] {
   let inCode = false;
   const lines: View[] = [];
@@ -68,12 +90,12 @@ function markdown(source: string, p: Palette): View[] {
     if (/^\s*```/.test(line)) { inCode = !inCode; return; }
     if (!line.trim()) return;
     const header = /^(#{1,6})\s+/.exec(line);
-    const content = inCode ? line : line
-      .replace(/^#{1,6}\s+/, "").replace(/^\s*[-*+] /, "• ")
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`/g, (_match, bold, italic, code) => bold ?? italic ?? code);
+    const { content, spans } = inCode ? { content: line, spans: undefined } :
+      markdownInline(line.replace(/^#{1,6}\s+/, "").replace(/^\s*[-*+] /, "• "));
     const key = `Line ${i + 1}`;
-    const node = label(key, content, p.text, { size: header ? Math.max(15, 23 - header[1].length * 2) : 14, bold: !!header, width: 290 });
+    const node = label(key, content, p.text, {
+      size: header ? Math.max(15, 23 - header[1].length * 2) : 14, bold: !!header, width: 290, spans,
+    });
     lines.push(inCode ? frame(key, [node], { fill: p.muted, padding: 6, radius: 4 }) : node);
   });
   return lines;
@@ -115,6 +137,7 @@ function componentBuilder(
   }
   function slot(prop: string, details?: (child: ElementNode, index: number) => ItemState, value = props[prop]): View[] {
     const result: View[] = [];
+    let textIndex = 0;
     function visit(value: unknown, path: string, inArray = false) {
       if (isElementNode(value)) {
         const id = value.statementId ?? value.componentId;
@@ -122,8 +145,8 @@ function componentBuilder(
       } else if (Array.isArray(value)) {
         value.forEach((item, index) => visit(item, `${path}.${index}`, true));
       } else if (inArray && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
-        // The parser omits unresolved references, so an array index can shift during a stream.
-        const key = JSON.stringify([prop, "text", value]);
+        // Named components can arrive before this slot while its text is still growing.
+        const key = JSON.stringify([prop, "text", textIndex++]);
         result.push(label(key, String(value), palette.text, { name: "Text" }));
       } else {
         for (const [field, child] of Object.entries(record(value))) visit(child, `${path}.${field}`);
@@ -342,7 +365,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   TextContent: ({ render, name, palette: p }) => {
     const size = name("size");
     const content = name("text");
-    const rich = /(^#|\n|\*\*|\[[^\]]+\]\()/.test(content);
+    const rich = /(^#|\n|\*[^*\n]+\*|\*\*|\[[^\]]+\]\()/.test(content);
     return render(rich ? markdown(content, p) : [label("Text", content, p.text, {
       size: size.startsWith("small") ? 12 : size.startsWith("large") ? 18 : 14,
       bold: size.endsWith("heavy"), width: content.length > 52 ? 290 : undefined,

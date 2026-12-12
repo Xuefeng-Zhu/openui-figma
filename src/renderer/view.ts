@@ -56,6 +56,7 @@ export interface FrameStyle {
   wrap?: boolean;
   clip?: boolean;
   align?: FrameNode["counterAxisAlignItems"];
+  stretchChildren?: boolean;
   justify?: FrameNode["primaryAxisAlignItems"];
   visible?: boolean;
 }
@@ -77,6 +78,10 @@ export interface FrameLayer extends Layer {
   activate?: Activation;
 }
 
+export type TextSpan = { start: number; end: number } & (
+  { kind: "bold" | "italic" } | { kind: "link"; url: string }
+);
+
 interface TextLayer extends Layer {
   kind: "text";
   text: string;
@@ -86,6 +91,7 @@ interface TextLayer extends Layer {
   width?: number;
   align?: TextNode["textAlignHorizontal"];
   strike?: boolean;
+  spans?: TextSpan[];
 }
 
 interface Geometry {

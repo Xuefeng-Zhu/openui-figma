@@ -1,5 +1,5 @@
 type NamedNode = Pick<BaseNode, "id" | "name" | "removed" | "remove" | "getPluginData" | "setPluginData" | "getPluginDataKeys">;
-type Geometry = Pick<RectangleNode, "x" | "y" | "width" | "height" | "resize" | "opacity" | "visible">;
+type Geometry = Pick<RectangleNode, "x" | "y" | "width" | "height" | "resize" | "opacity" | "visible" | "layoutAlign">;
 type Paints = Pick<RectangleNode, "fills" | "strokes" | "strokeWeight" | "effects">;
 type FrameLayout = Pick<FrameNode,
   "layoutMode" | "layoutWrap" | "primaryAxisSizingMode" | "counterAxisSizingMode" |
@@ -19,7 +19,8 @@ interface Children {
 export type NativeFrame = NamedNode & Geometry & Paints & FrameLayout & Children &
   Pick<FrameNode, "type" | "cornerRadius">;
 export type NativeText = NamedNode & Geometry &
-  Pick<TextNode, "type" | "fills" | "fontName" | "fontSize" | "characters" | "textAutoResize" | "textAlignHorizontal" | "textDecoration">;
+  Pick<TextNode, "type" | "fills" | "fontName" | "fontSize" | "characters" | "textAutoResize" |
+    "textAlignHorizontal" | "textDecoration" | "setRangeFontName" | "setRangeHyperlink">;
 export type NativeRectangle = NamedNode & Geometry & Paints & Pick<RectangleNode, "type" | "cornerRadius">;
 export type NativeEllipse = NamedNode & Geometry & Paints & Pick<EllipseNode, "type" | "arcData">;
 export type NativeVector = NamedNode & Geometry & Paints & Pick<VectorNode, "type" | "vectorPaths">;

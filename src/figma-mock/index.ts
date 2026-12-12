@@ -51,6 +51,7 @@ class MockSceneNode extends MockNode {
   height = 100;
   opacity = 1;
   visible = true;
+  layoutAlign: NativeNode["layoutAlign"] = "INHERIT";
 
   get absoluteBoundingBox(): Rect {
     let { x, y } = this;
@@ -142,11 +143,14 @@ class MockText extends MockSceneNode implements NativeText {
   private size = 12;
   private content = "";
   private decoration: NativeText["textDecoration"] = "NONE";
+  private readonly rangeFonts = new Map<number, FontName>();
+  private readonly hyperlinks = new Map<number, HyperlinkTarget>();
 
   get fontName(): FontName { return this.font; }
   set fontName(font: FontName) {
     this.api.assertFontLoaded(font);
     this.font = { ...font };
+    this.rangeFonts.clear();
   }
   get fontSize(): number { return this.size; }
   set fontSize(size: number) {
@@ -162,6 +166,34 @@ class MockText extends MockSceneNode implements NativeText {
   set textDecoration(decoration: NativeText["textDecoration"]) {
     this.api.assertFontLoaded(this.font);
     this.decoration = decoration;
+  }
+
+  setRangeFontName(start: number, end: number, font: FontName): void {
+    this.api.assertFontLoaded(font);
+    for (let i = start; i < end; i++) this.rangeFonts.set(i, font);
+  }
+
+  getRangeFontName(start: number, end: number): FontName | symbol {
+    const font = this.rangeFonts.get(start) ?? this.font;
+    for (let i = start + 1; i < end; i++) {
+      if (fontKey(this.rangeFonts.get(i) ?? this.font) !== fontKey(font)) return Symbol.for("mixed");
+    }
+    return font;
+  }
+
+  setRangeHyperlink(start: number, end: number, hyperlink: HyperlinkTarget | null): void {
+    for (let i = start; i < end; i++) {
+      if (hyperlink) this.hyperlinks.set(i, hyperlink);
+      else this.hyperlinks.delete(i);
+    }
+  }
+
+  getRangeHyperlink(start: number, end: number): HyperlinkTarget | null | symbol {
+    const hyperlink = this.hyperlinks.get(start);
+    for (let i = start + 1; i < end; i++) {
+      if (this.hyperlinks.get(i) !== hyperlink) return Symbol.for("mixed");
+    }
+    return hyperlink ?? null;
   }
 }
 

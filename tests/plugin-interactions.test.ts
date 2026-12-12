@@ -330,6 +330,25 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   expect(figma.stats.created - figma.stats.removed).toBe(initialNodes);
 });
 
+test("built-in binding write-back uses registered property metadata independently of the prompt signature", async () => {
+  const { send, canvas, state } = await plugin((library) => {
+    const input = library.toSpec().components.Input;
+    expect(input.signature).toContain("$binding<string>");
+    input.signature = input.signature.replace("$binding<string>", "string");
+  });
+  const source = `
+$name = "Ada"
+root = Stack([TextContent("Current: " + $name), field])
+field = Input("Name", null, null, null, $name)
+`;
+  await send({ type: "render", theme: "light", source });
+  const { session, fields: [name] } = state();
+  expect(name.value).toBe("Ada");
+  await send({ type: "edit-field", session: session!, field: name.id, value: "Atlas" });
+  expect(state().state).toEqual({ $name: "Atlas" });
+  expect(serialize([canvas()])).toContain("Current: Atlas");
+});
+
 test("tab selection retains panel layers and buttons dispatch ToAssistant and OpenUrl", async () => {
   const { send, select, state, canvas, events, figma } = await plugin();
   const source = [
@@ -383,6 +402,7 @@ suggestion = FollowUpItem("Explain the results")`;
     type: "to-assistant",
     action: {
       source, text: "Explain the results", context: undefined,
+      formName: "survey",
       formState: { survey: { note: { componentType: "input", value: "Show regional results" } } },
     },
   }]);
@@ -651,9 +671,40 @@ test("the panel receives diagnostic codes, statement IDs and hints during previe
   const retained = layer(canvas(), "valid");
   await send({ type: "stream-end", id: 5, source, outcome: "complete" });
   expect(latest()).toContainEqual(diagnostic);
+  expect(events.filter((message) => message.type === "diagnostics" && message.errors.length)).toHaveLength(1);
   expect(layer(canvas(), "valid")).toBe(retained);
   await send({ type: "render", theme: "light", source: 'root = Stack([valid])\nvalid = TextContent("Retained")' });
   expect(latest()).toEqual([]);
+});
+
+test("forward references keep sign-up previews quiet and a persistent paste error is published once", async () => {
+  const { send, events, canvas } = await plugin();
+  const lines = [
+    "root = Stack([title, form])",
+    'title = TextContent("Sign up", "large-heavy")',
+    'form = Form("signup", actions, [nameField, emailField])',
+    'nameField = FormControl("Name", Input("name", "Your name", "text", {required: true}))',
+    'emailField = FormControl("Email", Input("email", "you@example.com", "email", {required: true, email: true}))',
+    'actions = Buttons([submitBtn, cancelBtn], "row")',
+    'submitBtn = Button("Submit", @ToAssistant("Sign me up"), "primary")',
+    'cancelBtn = Button("Cancel", @ToAssistant("Cancel sign up"), "secondary")',
+  ];
+  const diagnostics = () => events.filter((message) => message.type === "diagnostics");
+  const parser = createProgramStream();
+  await send({ type: "stream-start", id: 27, theme: "light" });
+  for (const line of lines) {
+    const { root, errors } = parser.push(line + "\n");
+    await send({ type: "stream-preview", id: 27, root, diagnostics: errors });
+  }
+  await send({ type: "stream-end", id: 27, source: lines.join("\n"), outcome: "complete" });
+  expect(diagnostics()).toEqual([{ type: "diagnostics", errors: [] }]);
+  expect(serialize([canvas()])).toContain("Sign up");
+
+  await send({ type: "render", theme: "light", source: 'root = Stack([TextContent("Kept"), BadWidget()])' });
+  await send({ type: "get-settings" });
+  expect(diagnostics()).toHaveLength(2);
+  expect(diagnostics()[1].errors).toEqual([expect.objectContaining({ code: "unknown-component" })]);
+  expect(serialize([canvas()])).toContain("Kept");
 });
 
 test.each([true, false])("the panel waits for stream completion to report a missing root (root arrives: %s)", async (completeRoot) => {
@@ -671,7 +722,8 @@ test.each([true, false])("the panel waits for stream completion to report a miss
   });
   const diagnostics = () => events.filter((message) => message.type === "diagnostics");
   try {
-    await vi.waitFor(() => expect(diagnostics()).toHaveLength(2));
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    await Promise.all(received);
     expect(diagnostics().every(({ errors }) => !errors.length)).toBe(true);
   } finally {
     advance();
@@ -841,6 +893,35 @@ test.each(["cancelled", "failed", "complete"] as const)("a %s replacement preser
   expect(state()).toMatchObject({ session, source, theme: "light" });
 });
 
+test("a successful form mutation and reset leave an empty required field ready for the next submission", async () => {
+  const create = vi.fn(async () => ({ id: 1 }));
+  const { send, canvas, state, select } = await plugin((library) => library.setToolProvider({ create }));
+  await send({ type: "render", theme: "light", source: `
+$title = ""
+root = Form("ticket", Buttons([submit]), [FormControl("Title", title)])
+title = Input("title", null, "text", {required: true}, $title)
+createTicket = Mutation("create", {title: $title})
+submit = Button("Create", Action([@Run(createTicket), @Reset($title)]))
+` });
+  const submit = layer(canvas(), "submit");
+  await select(submit);
+  expect(state().fields[0].error).toContain("required");
+  expect(create).not.toHaveBeenCalled();
+
+  await send({ type: "edit-field", session: state().session!, field: state().fields[0].id, value: "Ship" });
+  await select();
+  await select(submit);
+  await vi.waitFor(() => expect(state().fields[0].value).toBe(""));
+  expect(create).toHaveBeenCalledOnce();
+  expect(state().fields[0].error).toBeUndefined();
+  expect(serialize([layer(canvas(), "title")])).not.toContain("This field is required");
+
+  await select();
+  await select(submit);
+  expect(state().fields[0].error).toContain("required");
+  expect(create).toHaveBeenCalledOnce();
+});
+
 test("a host failure painting the final replacement leaves the committed canvas intact", async () => {
   const { send, canvas, state, events, figma } = await plugin();
   const source = 'root = Stack([title])\ntitle = TextContent("Keep me")';
@@ -858,6 +939,66 @@ test("a host failure painting the final replacement leaves the committed canvas 
   expect(layer(original, "title")).toBe(title);
   expect(state()).toMatchObject({ session, source });
   expect(events.filter((message) => message.type === "status").at(-1)).toMatchObject({ error: true, text: "Host rejected a text layer." });
+});
+
+test("a failed manual patch preserves native edits, source and the previous button action", async () => {
+  const { send, canvas, state, events, figma, select } = await plugin();
+  const source = 'root = Stack([title, link])\ntitle = TextContent("Original")\nlink = Button("Open", @OpenUrl("https://example.com/old"))';
+  const patch = 'root = Stack([title, inserted, link])\ntitle = TextContent("Updated")\ninserted = TextContent("New layer")\nlink = Button("Open", @OpenUrl("https://example.com/new"))';
+  await send({ type: "render", theme: "light", source });
+  const session = state().session!;
+  const original = canvas();
+  const link = layer(original, "link");
+  const title = layer(original, "title").children[0];
+  if (title?.type !== "TEXT") throw new Error("Expected an editable title");
+  title.characters = "Designer title";
+  title.fontSize = 24;
+  const before = serialize([original]);
+  const createText = vi.spyOn(figma, "createText").mockImplementationOnce(() => {
+    throw new Error("Host rejected a text layer.");
+  });
+
+  await send({ type: "apply-patch", session, source: patch });
+  expect(createText).toHaveBeenCalled();
+  expect(state()).toMatchObject({ session, source });
+  expect(figma.currentPage.children).toEqual([original]);
+  expect(serialize([original])).toBe(before);
+  expect(layer(original, "title").children[0]).toBe(title);
+  expect(events.filter(({ type }) => type === "status").at(-1)).toMatchObject({ error: true, text: "Host rejected a text layer." });
+  await select(link);
+  expect(figma.openedUrls).toEqual(["https://example.com/old"]);
+  expect(state().source).toBe(source);
+
+  await send({ type: "apply-patch", session, source: patch });
+  expect(state().source).toBe('root = Stack([title, inserted, link])\ntitle = TextContent("Updated")\nlink = Button("Open", @OpenUrl("https://example.com/new"))\ninserted = TextContent("New layer")');
+  expect(layer(original, "link")).toBe(link);
+  expect(serialize([original])).toContain("New layer");
+  await select();
+  await select(link);
+  expect(figma.openedUrls).toEqual(["https://example.com/old", "https://example.com/new"]);
+});
+
+test("growing a bare string retains its text layer as a preceding reference resolves", async () => {
+  const { send, canvas } = await plugin();
+  const parser = createProgramStream();
+  await send({ type: "stream-start", id: 29, theme: "light" });
+  const words = ["s", "str", "string"];
+  const chunks = ['root = Stack([earlier, "s', "tr", "ing", '"])\nearlier = TextContent("Earlier")'];
+  const preview = (chunk: string) => send({ type: "stream-preview", id: 29, root: parser.push(chunk).root });
+  await preview(chunks[0]);
+  const root = layer(canvas(), "root");
+  const original = root.children[0];
+  if (original?.type !== "TEXT") throw new Error("Expected a bare text layer");
+  expect(original.characters).toBe(words[0]);
+  for (let i = 1; i < words.length; i++) {
+    await preview(chunks[i]);
+    expect(root.children[0]).toBe(original);
+    expect(original.characters).toBe(words[i]);
+  }
+  await preview(chunks[3]);
+  expect(root.children[1]).toBe(original);
+  await send({ type: "stream-end", id: 29, source: chunks.join(""), outcome: "complete" });
+  expect(layer(canvas(), "root").children[1]).toBe(original);
 });
 
 test.each(["complete", "cancelled"] as const)("a slow paint leaves at most one pending preview before %s", async (outcome) => {
@@ -1101,6 +1242,73 @@ test("an invalid replacement leaves the live program and layers usable, and a qu
   finish("Patched result");
   await vi.waitFor(() => expect(serialize([original])).toContain("Patched result"));
   expect(errors()).toEqual({ type: "diagnostics", errors: [] });
+});
+
+test("Stack stretches native children along the cross axis and restores hug sizing when alignment changes", async () => {
+  const { send, canvas, state } = await plugin();
+  const source = 'root = Stack([copy, "bare"], "column", "m", "stretch")\ncopy = TextContent("Child")';
+  await send({ type: "render", theme: "light", source });
+  const root = layer(canvas(), "root");
+  const copy = layer(root, "copy");
+  expect(root.children.map(({ layoutAlign }) => layoutAlign)).toEqual(["STRETCH", "STRETCH"]);
+  expect(copy).toMatchObject({ primaryAxisSizingMode: "AUTO", counterAxisSizingMode: "FIXED" });
+
+  const session = state().session!;
+  await send({ type: "apply-patch", session, source: 'root = Stack([copy, "bare"], "row", "m", "stretch")' });
+  expect(layer(canvas(), "root")).toBe(root);
+  expect(layer(root, "copy")).toBe(copy);
+  expect(root.children.map(({ layoutAlign }) => layoutAlign)).toEqual(["STRETCH", "STRETCH"]);
+  expect(copy).toMatchObject({ primaryAxisSizingMode: "FIXED", counterAxisSizingMode: "AUTO" });
+
+  await send({ type: "apply-patch", session, source: 'root = Stack([copy, "bare"], "row", "m", "center")' });
+  expect(root.children.map(({ layoutAlign }) => layoutAlign)).toEqual(["INHERIT", "INHERIT"]);
+  expect(copy).toMatchObject({ primaryAxisSizingMode: "AUTO", counterAxisSizingMode: "AUTO" });
+});
+
+test("Markdown links and emphasis survive as editable native text ranges", async () => {
+  const { send, canvas, state } = await plugin();
+  const source = 'root = MarkDownRenderer("See **bold** and *italic*: [docs](https://example.com/guide).")';
+  await send({ type: "render", theme: "light", source });
+  const line = layer(canvas(), "root").children[0];
+  if (line?.type !== "TEXT") throw new Error("Expected Markdown text");
+  expect(line.characters).toBe("See bold and italic: docs.");
+  expect(line.getRangeFontName(4, 8)).toEqual({ family: "Inter", style: "Bold" });
+  expect(line.getRangeFontName(13, 19)).toEqual({ family: "Inter", style: "Italic" });
+  expect(line.getRangeHyperlink(21, 25)).toEqual({ type: "URL", value: "https://example.com/guide" });
+
+  await send({ type: "apply-patch", session: state().session!, source: 'root = MarkDownRenderer("See bold and italic: docs.")' });
+  expect(layer(canvas(), "root").children[0]).toBe(line);
+  expect(line.getRangeFontName(4, 8)).toEqual({ family: "Inter", style: "Regular" });
+  expect(line.getRangeHyperlink(21, 25)).toBeNull();
+
+  await send({ type: "apply-patch", session: state().session!, source: 'root = TextContent("An *inline* example")' });
+  const inline = layer(canvas(), "root").children[0];
+  if (inline?.type !== "TEXT") throw new Error("Expected inline Markdown text");
+  expect(inline.characters).toBe("An inline example");
+  expect(inline.getRangeFontName(3, 9)).toEqual({ family: "Inter", style: "Italic" });
+});
+
+test("natural line and area charts paint curved native paths and keep explicit linear and step paths", async () => {
+  const { send, canvas } = await plugin();
+  await send({ type: "render", theme: "light", source: `
+root = Stack([smooth, area, straight, stepped])
+smooth = LineChart(labels, [series], "natural")
+area = AreaChart(labels, [series])
+straight = LineChart(labels, [series], "linear")
+stepped = LineChart(labels, [series], "step")
+labels = ["A", "B", "C"]
+series = Series("Count", [2, 8, 5])
+` });
+  const paths = (statement: string) => layer(canvas(), statement).children.flatMap((child) =>
+    child.type === "FRAME" ? child.children.flatMap((mark) =>
+      mark.type === "VECTOR" ? mark.vectorPaths.map(({ data }) => data) : []) : []);
+  expect(paths("smooth")).toEqual(["M 0 117 C 52 58.5 104 0 156 0 C 208 0 260 29.25 312 58.5"]);
+  expect(paths("area")).toEqual([
+    "M 0 117 C 52 58.5 104 0 156 0 C 208 0 260 29.25 312 58.5 L 312 156 L 0 156 Z",
+    paths("smooth")[0],
+  ]);
+  expect(paths("straight")).toEqual(["M 0 117 L 156 0 L 312 58.5"]);
+  expect(paths("stepped")).toEqual(["M 0 117 L 156 117 L 156 0 L 312 0 L 312 58.5"]);
 });
 
 test("the plugin applies per-mode canvas, component and chart tokens", async () => {

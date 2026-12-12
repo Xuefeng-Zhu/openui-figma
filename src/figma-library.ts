@@ -11,6 +11,7 @@ export type FigmaLibrarySpec = LibrarySpec & LibraryDescription;
 export interface FigmaComponent {
   signature: string;
   description: string;
+  reactiveProps?: readonly string[];
   schema: NonNullable<LibraryJSONSchema["$defs"]>[string];
   builder: ComponentBuilder;
 }
@@ -121,8 +122,8 @@ export class FigmaLibrary {
       properties: { ...spec.schema.properties },
       $defs: { ...spec.schema.$defs },
     };
-    for (const [name, { schema: definition, signature, description }] of this.components) {
-      components[name] = { signature, description };
+    for (const [name, { schema: definition, signature, description, reactiveProps }] of this.components) {
+      components[name] = { signature, description, reactiveProps };
       schema.properties[name] = { $ref: `#/$defs/${name}` };
       schema.$defs[name] = definition;
     }

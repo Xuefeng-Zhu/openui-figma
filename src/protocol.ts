@@ -40,6 +40,7 @@ export interface AssistantAction {
   text: string;
   context?: unknown;
   formState?: Record<string, unknown>;
+  formName?: string;
 }
 
 export type RenderPlacement = "current" | "new-page" | "selection";

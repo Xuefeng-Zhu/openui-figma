@@ -148,7 +148,9 @@ independent of host globals and call host APIs inside their handlers. The
 component builder receives evaluated props, child slots, theme
 colors, and helpers for retained native views. An `action` prop with the
 `#/$defs/ActionExpression` schema makes the frame returned by `render`
-selectable for that action.
+selectable for that action. Component registrations can declare `reactiveProps`
+as a list of bindable property names. Built-in bindings use explicit property
+metadata, and older custom signature declarations still work.
 
 ```ts
 pluginLibrary
@@ -210,12 +212,15 @@ tool descriptors to document available calls in generated prompts.
 
 ### Verification
 
-Round 2 passed typecheck, **220 tests across 11 files**, and the build for both
-manifest entry points. The suite includes **59 Level 1 program fixtures**, **12
-Level 2 interaction fixtures**, **37 plugin interaction tests**, and all four
-offline replays. Run Vitest with
+The a63 follow-up passed typecheck, **228 tests across 11 files**, and the
+build for both manifest entry points. The regression tests cover patch allocation
+recovery, clean validation after reset, assistant form names, deduplicated
+diagnostics, retained streamed text, and native layout and text properties.
+The suite includes **59 Level 1 program fixtures**, **12 Level 2 interaction
+fixtures**, **45 plugin interaction tests**, and all four offline replays. Run Vitest with
 `npx vitest run --pool=forks --no-file-parallelism`. The GitHub Actions workflow
 uses the same flags with the pinned upstream checkout beside this repository.
-See [GAP_REVIEW.md](GAP_REVIEW.md) for the acceptance checks. Figma
+See [GAP_REVIEW.md](GAP_REVIEW.md) for fixed, official-shared and open
+findings and the conservative local estimate of **12/15**. Figma
 Desktop import and layout, the demo recording, live-provider behavior, real-host
 image loading, and hosted CI execution remain unverified.

@@ -176,14 +176,14 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 1 } } });
     expect(fields.generate.disabled).toBe(false);
     receive({ source: parent, data: { pluginMessage: {
-      type: "to-assistant", action: { source: generated, text: "Add detail", context: { section: "status" } },
+      type: "to-assistant", action: { source: generated, text: "Add detail", context: { section: "status" }, formName: "details" },
     } } });
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     const followUp = JSON.parse(String(request.mock.calls[1][1]?.body));
     expect(followUp.messages.slice(1)).toEqual([
       { role: "user", content: "Design a status screen" },
       { role: "assistant", content: generated },
-      { role: "user", content: 'Add detail\n\nContext: {"section":"status"}' },
+      { role: "user", content: 'Add detail\n\nContext: {"section":"status"}\n\nForm name: "details"' },
     ]);
     await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 2, outcome: "complete" }));
 

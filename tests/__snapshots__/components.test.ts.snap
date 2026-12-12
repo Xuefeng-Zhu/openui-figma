@@ -26,8 +26,8 @@ exports[`AreaChart 1`] = `
   FRAME "AreaChart · root" openuiDescription="AreaChart" statementId="root" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=8
     FRAME "Plot" fill=#f8fafc radius=5 NONE 312x156 clip
       RECTANGLE "Zero axis" fill=#d7e0eb xy=0,104 312x1
-      VECTOR "Series 1 segment 1 area" fill=#5682ed opacity=0.2 path=M 0 104 L 0 104 L 104 0 L 208 156 L 312 104 L 312 104 Z
-      VECTOR "Series 1 segment 1" stroke=#5682ed/2 path=M 0 104 L 104 0 L 208 156 L 312 104
+      VECTOR "Series 1 segment 1 area" fill=#5682ed opacity=0.2 path=M 0 104 C 34.667 52 69.333 0 104 0 C 138.667 0 173.333 156 208 156 C 242.667 156 277.333 130 312 104 L 312 104 L 0 104 Z
+      VECTOR "Series 1 segment 1" stroke=#5682ed/2 path=M 0 104 C 34.667 52 69.333 0 104 0 C 138.667 0 173.333 156 208 156 C 242.667 156 277.333 130 312 104
     FRAME "Categories" HORIZONTAL 312xhug gap=0 wrap=0
       TEXT "Category 1 · Jan" openuiDescription="Jan" fill=#536782 Inter/Regular 12px width=78 CENTER "Jan"
       TEXT "Category 2 · Feb" openuiDescription="Feb" fill=#536782 Inter/Regular 12px width=78 CENTER "Feb"

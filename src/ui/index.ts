@@ -158,6 +158,7 @@ function continueChat(action: AssistantAction) {
   const previous = conversations.get(action.source) ?? [{ role: "assistant" as const, content: action.source }];
   const data = [
     ...(action.context === undefined ? [] : [`Context: ${JSON.stringify(action.context)}`]),
+    ...(action.formName === undefined ? [] : [`Form name: ${JSON.stringify(action.formName)}`]),
     ...(action.formState && Object.keys(action.formState).length ? [`Form state: ${JSON.stringify(action.formState)}`] : []),
   ];
   prompt.value = action.text;
