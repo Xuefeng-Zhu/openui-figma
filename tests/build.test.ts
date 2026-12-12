@@ -92,11 +92,23 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     let submit: ((event: { preventDefault(): void }) => void) | undefined;
     let startChat: typeof submit;
     let startEdit: typeof submit;
-    const generated = 'root = TextContent("Generated")';
+    const generated = 'root = TextContent("Café ✨")';
+    const response = [
+      ']]>openui:content?library=test\r\nroot = TextContent("Old version")',
+      ']]>openui:content\n' + generated,
+      '\n]]>openui:context\n{"internal":true}\n]]>openui:end\n',
+    ].map((content) => `data: {"choices":[\r\ndata: ${JSON.stringify({ delta: { content } })}]}\r\n\r\n`).join("");
+    const bytes = new TextEncoder().encode(response + "data: [DONE]\r\n\r\n");
     const request = vi.fn<typeof fetch>(async () => new Response(
       `data: ${JSON.stringify({ choices: [{ delta: { content: generated } }] })}\n\ndata: [DONE]\n\n`,
       { headers: { "Content-Type": "text/event-stream" } },
     ));
+    request.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(stream) {
+        for (const byte of bytes) stream.enqueue(Uint8Array.of(byte));
+        stream.close();
+      },
+    }), { headers: { "Content-Type": "text/event-stream" } }));
     let receive: ((event: { source: unknown; data: unknown }) => void) | undefined;
     const requests: unknown[] = [];
     const parent = { postMessage: (message: { pluginMessage: unknown }) => { requests.push(message.pluginMessage); } };
@@ -172,6 +184,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     fields.prompt.value = "Design a status screen";
     startChat({ preventDefault() {} });
     await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 1, outcome: "complete" }));
+    expect(requests.at(-1)).toMatchObject({ source: generated });
+    expect(fields.program.value).toBe(generated);
     expect(fields.generate.disabled).toBe(true);
     receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 1 } } });
     expect(fields.generate.disabled).toBe(false);

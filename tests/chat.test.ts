@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { expect, test, vi } from "vitest";
 import { defaultSettings } from "../src/protocol";
 import { chatTokens, completionUrl } from "../src/ui/chat";
@@ -100,4 +102,68 @@ test("patch streaming buffers the full edit without publishing a preview program
     { type: "stream-end", id: 23, source: 'title = TextContent("Replacement")', outcome: "complete" },
   ]);
   expect(result.source).toBe('title = TextContent("Replacement")');
+});
+
+test("previews replace earlier statements and hide split markers and context", async () => {
+  vi.useFakeTimers();
+  try {
+    const sent: PanelMessage[] = [];
+    const source = 'root = TextContent("Café ✨")';
+    async function* tokens() {
+      yield ']]>openui:content\nroot = TextContent("Old version")\nunused = TextContent("Old")';
+      await vi.advanceTimersByTimeAsync(80);
+      yield "]]>openui:cont";
+      await vi.advanceTimersByTimeAsync(80);
+      yield "ent?library=test\r\n" + source + "\n]]>openui:con";
+      await vi.advanceTimersByTimeAsync(80);
+      yield 'text\n{"internal":true}\n]]>openui:end\n';
+      await vi.advanceTimersByTimeAsync(80);
+    }
+    const result = await streamProgram(4, "light", tokens(), new AbortController(), (message) => sent.push(message));
+    expect(result.source).toBe(source);
+    expect(sent).toMatchObject([
+      { type: "stream-start" },
+      { type: "stream-preview", root: { props: { text: "Old version" } }, diagnostics: [] },
+      { type: "stream-preview", root: { props: { text: "Café ✨" } }, diagnostics: [] },
+      { type: "stream-end", source, outcome: "complete" },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([
+  ["explicit completion", "data: [DONE]\r\n\r\n", "complete"],
+  ["finish reason followed by EOF", 'data: {"choices":[{"finish_reason":"stop"}]}\r\n\r\n', "complete"],
+  ["truncated HTTP 200", "", "failed"],
+])("chunked chat delivery handles %s", async (_, ending, outcome) => {
+  const source = 'root = TextContent("Café ✨")';
+  const body = ['root = TextContent("Old")', "]]>openui:content\n" + source, '\n]]>openui:context\n{"internal":true}\n]]>openui:end\n']
+    .map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\r\n\r\n`).join("");
+  const server = createServer((request, response) => {
+    request.resume();
+    response.writeHead(200, { "Content-Type": "text/event-stream", "Transfer-Encoding": "chunked" });
+    response.write(body);
+    response.end(ending);
+  });
+  server.listen(0, "localhost");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Expected a TCP listener");
+    const settings = { ...defaultSettings, baseUrl: `http://localhost:${address.port}` };
+    const controller = new AbortController();
+    const sent: PanelMessage[] = [];
+    const result = await streamProgram(9, "light", chatTokens(settings, history, controller.signal),
+      controller, (message) => sent.push(message));
+    expect(result.source).toBe(source);
+    expect(sent.filter((message) => message.type === "stream-end")).toEqual([
+      { type: "stream-end", id: 9, outcome, source },
+    ]);
+    if (outcome === "failed") expect(result.error).toContain("before sending a completion signal");
+    else expect(result.error).toBeUndefined();
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
 });

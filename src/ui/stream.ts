@@ -1,3 +1,4 @@
+import { parseMessage } from "@openuidev/lang-core";
 import { createProgramStream } from "../language";
 import type { FunctionImplementations, LibraryDescription } from "../library";
 import type { PanelMessage } from "../protocol";
@@ -12,18 +13,24 @@ export async function streamProgram(
   options: { spec?: LibraryDescription; functions?: FunctionImplementations; patchSession?: number } = {},
 ): Promise<{ source: string; error?: string }> {
   const { spec, functions, patchSession } = options;
-  const parser = patchSession === undefined ? createProgramStream(spec, functions) : undefined;
-  let source = "";
-  let pending = "";
+  let parser = patchSession === undefined ? createProgramStream(spec, functions) : undefined;
+  let raw = "";
+  let parsed = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failure: string | undefined;
   send({ type: "stream-start", id, theme, ...(patchSession === undefined ? {} : { patchSession }) });
 
-  function flush(publish: boolean) {
+  function flush(content: string, publish: boolean) {
     timer = undefined;
-    if (!pending || !parser) return;
+    if (!parser || content === parsed) return;
     try {
-      const { root, errors } = parser.push(pending);
+      // A retry can replace statements already committed by the streaming parser.
+      if (!content.startsWith(parsed)) {
+        parser = createProgramStream(spec, functions);
+        parsed = "";
+      }
+      const { root, errors } = parser.push(content.slice(parsed.length));
+      parsed = content;
       if (publish) send({ type: "stream-preview", id, root, diagnostics: errors });
     } catch (error) {
       failure = error instanceof Error ? error.message : "Could not parse the streamed program.";
@@ -33,24 +40,23 @@ export async function streamProgram(
       }] });
       controller.abort();
     }
-    pending = "";
   }
 
   try {
     for await (const chunk of tokens) {
       if (controller.signal.aborted) break;
-      source += chunk;
+      raw += chunk;
       if (parser) {
-        pending += chunk;
-        timer ??= setTimeout(() => flush(true), 80);
+        timer ??= setTimeout(() => flush(parseMessage(raw, { streaming: true }).content, true), 80);
       }
     }
   } catch (error) {
     if (!controller.signal.aborted) failure = error instanceof Error ? error.message : "The stream failed.";
   } finally {
     clearTimeout(timer);
-    if (!failure) flush(false);
   }
+  const { content: source } = parseMessage(raw, { streaming: !!failure || controller.signal.aborted });
+  if (!failure) flush(source, false);
   const outcome = failure ? "failed" : controller.signal.aborted ? "cancelled" : "complete";
   send({ type: "stream-end", id, source, outcome });
   return { source, error: failure };
