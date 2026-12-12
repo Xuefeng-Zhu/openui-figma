@@ -3,7 +3,7 @@ import type { FigmaLibrary } from "../figma-library";
 import type { DefaultComponent } from "../default-library";
 import { tableCellKey, tableCellText, tableColumns, tableRows, type TableControls } from "../editable-table";
 import { chartView } from "./charts";
-import { clamp, elements, list, number, record, text } from "./values";
+import { clamp, elements, list, number, presentItems, record, sliderValues, text } from "./values";
 import {
   elementFrame, ellipse, frame, label, nativeImage, rect,
   type Activation, type FrameStyle, type Palette, type TextSpan, type View,
@@ -381,7 +381,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   ], panel(p, p.raised)),
   Image: ({ render, image, props }) => render([image(props.src, props.alt)]),
   ImageBlock: ({ render, image, props }) => render([image(props.src, props.alt, 316, 176)]),
-  ImageGallery: ({ render, image, props }) => render(list(props.images).map((item, i) => {
+  ImageGallery: ({ render, image, props }) => render(presentItems(props.images).map((item, i) => {
     const { src, alt, details } = record(item);
     return image(src, alt ?? details, 124, 86, `Image ${i + 1}`);
   }), { ...row, align: "MIN", width: 400, wrap: true, gap: 9 }),
@@ -430,12 +430,12 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   Slider: ({ render, props, caption, palette: p }) => {
     const min = number(props.min);
     const max = Math.max(min, number(props.max, min + 1));
-    const values = list(props.value ?? props.defaultValue);
+    const values = sliderValues(props.value ?? props.defaultValue, min);
     const scale = Math.max(Math.abs(min), Math.abs(max)) || 1;
     const lower = min / scale;
     const span = max / scale - lower;
-    const offsets = (values.length ? values : [min]).map((value) =>
-      span ? (clamp(number(value, min), min, max) / scale - lower) / span * 199 : 0,
+    const offsets = values.map((value) =>
+      span ? (clamp(value, min, max) / scale - lower) / span * 199 : 0,
     );
     const high = offsets.reduce((largest, offset) => Math.max(largest, offset), 1);
     return render([
@@ -496,7 +496,7 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
   Separator: ({ render, props, palette: p }) => render([
     props.orientation === "vertical" ? rect("Rule", 1, 34, p.border) : rect("Rule", 244, 1, p.border),
   ]),
-  TagBlock: ({ render, props, palette: p }) => render(list(props.tags).map((item, i) =>
+  TagBlock: ({ render, props, palette: p }) => render(presentItems(props.tags).map((item, i) =>
     frame(`Tag ${i + 1}`, [label("Tag", text(item), p.secondary, { size: textSizes[text(props.size)] ?? 11 })],
       { radius: 12, padding: [3, 8], fill: p.muted })),
     { ...row, gap: 5 }),

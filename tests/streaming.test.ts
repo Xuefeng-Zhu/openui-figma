@@ -133,6 +133,20 @@ test.each([
     const diagnostics: unknown[] = [];
     await renderer.render(root, { streaming, onError: (error) => diagnostics.push(error) });
     expect(diagnostics).toEqual([]);
+    const widget = frames(figma.currentPage.children, "block")[0];
+    if (field === "tags") {
+      expect(widget.children).toMatchObject(["A", "B"].map((characters) => ({
+        children: [{ type: "TEXT", characters }],
+      })));
+    } else if (field === "images") {
+      expect(widget.children).toMatchObject(["A", "B"].map((characters) => ({
+        children: [{ type: "RECTANGLE", name: `Image · ${characters}` }, { type: "TEXT", characters }],
+      })));
+    } else {
+      expect(widget.children.find(({ name }) => name === "Track")).toMatchObject({
+        children: [{ name: "Rail" }, { name: "Value" }, { name: "Thumb 1" }, { name: "Thumb 2" }],
+      });
+    }
     expect(frames(figma.currentPage.children, "root")[0].children[1]).toMatchObject({
       children: [{ type: "TEXT", characters: "OK" }],
     });

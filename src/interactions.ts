@@ -5,7 +5,7 @@ import type { RendererView } from "@openuidev/lang-core/runtime";
 import { prepareTable, type TableControls, type TableDraft } from "./editable-table";
 import { fieldError, isSubmission } from "./form-validation";
 import type { FieldValue, PanelField } from "./protocol";
-import { clamp, elements, list, number, record, text } from "./renderer/values";
+import { clamp, elements, list, number, record, sliderValues, text } from "./renderer/values";
 import type { Activation } from "./renderer/view";
 
 type Edit = (value: FieldValue) => void;
@@ -196,8 +196,7 @@ function inputFields(
   if (typeName === "Slider") {
     const min = number(props.min);
     const max = Math.max(min, number(props.max, min + 1));
-    const values = list(current).map((value) => number(value, min));
-    if (!values.length) values.push(min);
+    const values = sliderValues(current, min);
     values.forEach((value, index) => {
       register({ id: `${id}/${index}`, label: values.length > 1 ? `${label} ${index + 1}` : label,
         type: "number", value: String(value), min, max, step: number(props.step, 1) },

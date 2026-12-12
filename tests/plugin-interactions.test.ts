@@ -56,6 +56,30 @@ async function plugin(configure?: (library: FigmaLibrary) => void, allowSetupFai
 
 afterEach(() => vi.unstubAllGlobals());
 
+test("editing the second slider field moves the second visible thumb past a null entry", async () => {
+  const { send, canvas, state } = await plugin();
+  await send({ type: "render", theme: "light", source: `
+root = Stack([block, TextContent("OK")])
+block = Slider("score", "discrete", 0, 10, 1, [1, null, 3], "Scores")
+` });
+
+  function checkSlider(second: number) {
+    expect(state().fields.map(({ value }) => value)).toEqual(["1", String(second)]);
+    const track = layer(canvas(), "block").children.find(({ name }) => name === "Track");
+    if (track?.type !== "FRAME") throw new Error("Expected a slider track");
+    const thumbs = track.children.filter(({ type }) => type === "ELLIPSE");
+    expect(thumbs).toHaveLength(2);
+    const travel = track.width - thumbs[0].width;
+    expect(thumbs[0].x).toBeCloseTo(travel / 10);
+    expect(thumbs[1].x).toBeCloseTo(travel * second / 10);
+    expect(serialize([canvas()])).toContain("OK");
+  }
+
+  checkSlider(3);
+  await send({ type: "edit-field", session: state().session!, field: state().fields[1].id, value: "4" });
+  checkSlider(4);
+});
+
 test("closing a modal and timing out a bound callout write back to independent text", async () => {
   vi.useFakeTimers();
   try {
