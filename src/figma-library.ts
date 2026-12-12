@@ -2,6 +2,7 @@ import { ACTION_STEPS, type ActionEvent, type LibraryJSONSchema, type LibrarySpe
 import type { ToolProviderInput } from "@openuidev/lang-core/runtime";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type FunctionImplementation, type FunctionImplementations, type LibraryDescription } from "./library";
+import { checkSchema } from "./registration-schema";
 import type { ComponentBuilder } from "./renderer/components";
 import { resolvePalette, type Theme, type ThemeTokens } from "./renderer/view";
 import { withLocalTools } from "./tool-provider";
@@ -46,7 +47,7 @@ export class FigmaLibrary {
 
   private checkRegistration(name: string, signature: string) {
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(name) || reserved.has(name) ||
-        Object.prototype.hasOwnProperty.call(defaultLibrarySpec.components, name) ||
+        Object.prototype.hasOwnProperty.call(defaultLibrarySpec.schema.$defs, name) ||
         this.components.has(name) || this.actions.has(name) || this.functions.has(name)) {
       throw new Error(`Cannot register the OpenUI name "${name}".`);
     }
@@ -55,7 +56,7 @@ export class FigmaLibrary {
 
   registerComponent(name: string, component: FigmaComponent): this {
     this.checkRegistration(name, component.signature);
-    if (component.schema.type !== "object") throw new Error(`Provide an object schema for "${name}".`);
+    checkSchema(component.schema, `${name}.schema`, true);
     this.components.set(name, component);
     this.runtimeLibrary = undefined;
     return this;
@@ -63,7 +64,7 @@ export class FigmaLibrary {
 
   registerAction(name: string, action: FigmaAction): this {
     this.checkRegistration(name, action.signature);
-    if (action.params.type !== "object") throw new Error(`Provide an object parameter schema for "${name}".`);
+    checkSchema(action.params, `${name}.params`, true);
     this.actions.set(name, action);
     this.runtimeLibrary = undefined;
     return this;
@@ -71,7 +72,8 @@ export class FigmaLibrary {
 
   registerFunction(name: string, definition: FigmaFunction): this {
     this.checkRegistration(name, definition.signature);
-    if (definition.params.type !== "object") throw new Error(`Provide an object parameter schema for "${name}".`);
+    checkSchema(definition.params, `${name}.params`, true);
+    if (definition.returns !== undefined) checkSchema(definition.returns, `${name}.returns`);
     this.functions.set(name, definition);
     this.runtimeLibrary = undefined;
     return this;

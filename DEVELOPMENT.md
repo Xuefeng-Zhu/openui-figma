@@ -143,8 +143,8 @@ React, Swift, and Kotlin and links each requirement to its tests.
 
 ### Host extensions
 
-Register extensions on `pluginLibrary` in [src/plugin-config.ts](src/plugin-config.ts)
-before running `npm run build`. The same LibrarySpec drives the parser and chat
+Register extensions on `pluginLibrary` inside the `configurePluginLibrary` callback in [src/plugin-config.ts](src/plugin-config.ts)
+before running `npm run build`. If registration fails, Figma and the panel report the setup error. Correct the registration and rebuild. The same LibrarySpec drives the parser and chat
 prompt. Both bundles load the registration file, so keep registration code
 independent of host globals and call host APIs inside their handlers. The
 component builder receives evaluated props, child slots, theme

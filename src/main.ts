@@ -2,7 +2,7 @@ import { BuiltinActionType, type ActionEvent, type OpenUIError } from "@openuide
 import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canvas-commands";
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
-import { pluginLibrary } from "./plugin-config";
+import { librarySetupError, pluginLibrary } from "./plugin-config";
 import { defaultSettings, isPanelMessage, isSettings, type PanelMessage, type PluginMessage, type RenderPlacement } from "./protocol";
 import { FigmaRenderer } from "./renderer";
 import { ImageFills } from "./renderer/images";
@@ -49,6 +49,7 @@ function post(message: PluginMessage) {
 }
 
 function publishDiagnostics(errors: OpenUIError[]) {
+  if (librarySetupError) errors = [{ source: "runtime", code: "runtime-error", message: librarySetupError }];
   const key = JSON.stringify(errors);
   if (key === lastDiagnostics) return;
   lastDiagnostics = key;
@@ -383,6 +384,12 @@ function queuePreview(message: PreviewMessage): Promise<void> | undefined {
 
 host.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
+  if (librarySetupError) {
+    publishDiagnostics([]);
+    report(librarySetupError, true, "id" in message ? message.id : undefined);
+    if (message.type === "stream-end") post({ type: "stream-finished", id: message.id });
+    return;
+  }
   if (message.type === "stream-preview") return queuePreview(message);
   if (message.type === "stream-end") {
     if (incomingStream?.id !== message.id) return;
@@ -489,3 +496,4 @@ host.ui.onmessage = (message: unknown) => {
 };
 
 host.showUI(__html__, { width: 420, height: 620, themeColors: true });
+if (librarySetupError) host.notify(librarySetupError, { error: true });

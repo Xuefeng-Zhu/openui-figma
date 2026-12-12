@@ -22,16 +22,21 @@ function layer(canvas: MockFrame, statement: string): MockFrame {
   throw new Error(`No layer for ${statement}`);
 }
 
-async function plugin(configure?: (library: FigmaLibrary) => void) {
+async function plugin(configure?: (library: FigmaLibrary) => void, allowSetupFailure = false) {
   vi.resetModules();
   const figma = new FigmaMock();
   const events: PluginMessage[] = [];
   const ui: { onmessage?: (message: PanelMessage) => Promise<void>; postMessage: (message: PluginMessage) => void } = {
     postMessage: (message) => events.push(message),
   };
-  vi.stubGlobal("figma", Object.assign(figma, { ui, showUI() {} }));
+  const notify = vi.fn();
+  vi.stubGlobal("figma", Object.assign(figma, { ui, notify, showUI() {} }));
   vi.stubGlobal("__html__", "");
-  if (configure) configure((await import("../src/plugin-config")).pluginLibrary);
+  if (configure) {
+    const config = await import("../src/plugin-config");
+    if (allowSetupFailure) config.configurePluginLibrary(configure);
+    else configure(config.pluginLibrary);
+  }
   await import("../src/main");
   const send = (message: PanelMessage) => ui.onmessage!(message);
   function canvas() {
@@ -46,7 +51,7 @@ async function plugin(configure?: (library: FigmaLibrary) => void) {
     figma.currentPage.selection = nodes;
     await send({ type: "get-settings" });
   }
-  return { figma, events, send, canvas, state, select };
+  return { figma, notify, events, send, canvas, state, select };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -513,6 +518,30 @@ test("recognizes a Phase 1 canvas by its root statement without treating unrelat
   expect(figma.currentPage.children).toEqual([unrelated, legacy]);
 });
 
+test("broken setup reports the registration path and cause until a clean startup", async () => {
+  const broken = await plugin(library => library.registerComponent("InventorySlot", {
+    signature: "InventorySlot(item: string)",
+    description: "Display an inventory item.",
+    schema: { type: "object", properties: { item: { type: "invalid" } }, required: ["item"] },
+    builder: ({ render }) => render([]),
+  }), true);
+  const hello = { type: "render", theme: "light", source: 'root = TextContent("Hello")' } as const;
+  await broken.send({ type: "get-settings" });
+  await broken.send(hello);
+  const message = expect.stringMatching(/InventorySlot\.schema\.properties\.item\.type.*Expected .*type/);
+  expect(broken.notify).toHaveBeenCalledExactlyOnceWith(message, { error: true });
+  expect(broken.events.filter(event => event.type === "diagnostics")).toMatchObject([
+    { errors: [{ code: "runtime-error", message }] },
+  ]);
+  expect(broken.figma.currentPage.children).toHaveLength(0);
+
+  const clean = await plugin();
+  await clean.send(hello);
+  expect(clean.notify).not.toHaveBeenCalled();
+  expect(serialize([clean.canvas()])).toContain("Hello");
+  expect(clean.events.filter(event => event.type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
+});
+
 test("registered components stream, retain native layers, and activate their actions", async () => {
   const { send, events, canvas, figma, select } = await plugin((library) => library.registerComponent("Stamp", {
     signature: "Stamp(title: string, children: Component[], action?: ActionExpression)",
@@ -674,6 +703,22 @@ sibling = TextContent("${label}")
   expect(layer(canvas(), "fragile")).toBe(fragile);
   expect(fragile.children[0]).toBe(caption);
   expect(serialize([fragile])).toContain("Recovered");
+
+  const previousRoot = layer(canvas(), "root");
+  const replacement = { type: "render", theme: "light", source: 'root = Fragile("Throw")' } as const;
+  const start = events.length;
+  await send(replacement);
+  await send(replacement);
+  expect(layer(canvas(), "root")).toBe(previousRoot);
+  expect(layer(canvas(), "fragile")).toBe(fragile);
+  expect(layer(canvas(), "sibling")).toBe(sibling);
+  expect(serialize([previousRoot])).toContain("Recovered");
+  expect(events.slice(start).filter(event => event.type === "diagnostics")).toEqual([
+    { type: "diagnostics", errors: [{ ...expected, statementId: "root" }] },
+  ]);
+  await send({ ...replacement, source: 'root = Fragile("Repaired")' });
+  expect(serialize([canvas()])).toContain("Repaired");
+  expect(events.filter(event => event.type === "diagnostics").at(-1)).toEqual({ type: "diagnostics", errors: [] });
 });
 
 test("the panel receives diagnostic codes, statement IDs and hints during previews and after finalization", async () => {
