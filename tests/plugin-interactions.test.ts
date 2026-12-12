@@ -285,12 +285,20 @@ root = EditableTable("stock", [${count}, ${item}], [{id: "pine", values: [5, "Pi
   expect(serialize([pine])).toContain('"9"');
 });
 
-test("selection and panel edits change bound fields in place; Run gates Set and Reset restores defaults", async () => {
+test("offline workspace edits save and refresh the submitted report before resetting the draft", async () => {
   const { events, send, canvas, state, select, figma } = await plugin();
+  const provider = (await import("../src/plugin-config")).pluginLibrary.getToolProvider();
+  if (!("get_workspace_preferences" in provider)) throw new Error("Missing offline workspace tools");
+  const read = vi.spyOn(provider, "get_workspace_preferences");
+  const write = vi.spyOn(provider, "save_workspace_preferences");
   const form = recordings.find(({ id }) => id === "form")!;
   await send({ type: "render", source: form.trace.map(([, chunk]) => chunk).join(""), theme: "light" });
   const original = canvas();
-  const initialNodes = figma.stats.created;
+  await vi.waitFor(() => expect(state().tools).toEqual([]));
+  expect(read).toHaveBeenCalledTimes(1);
+  const report = layer(canvas(), "savedReport");
+  expect(serialize([report])).toContain("No preferences saved yet");
+  const initialNodes = figma.stats.created - figma.stats.removed;
   const session = state().session!;
   const field = state().fields.find(({ label }) => label === "Workspace name")!;
   expect(field.value).toBe("Design Studio");
@@ -316,12 +324,24 @@ test("selection and panel edits change bound fields in place; Run gates Set and 
   await select(save);
   expect(state().fields.find(({ id }) => id === field.id)?.error).toContain("required");
   expect(state().state.$saved).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(1);
   await send({ type: "edit-field", session, field: field.id, value: "New Workspace" });
   await select();
   await select(save);
   await vi.waitFor(() => expect(state().state.$saved).toBe(true));
   expect(confirmation.visible).toBe(true);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(write.mock.calls[0][0]).toEqual({
+    name: "New Workspace", cadence: "monthly", subscriptions: { summary: true, releases: true },
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.invocationCallOrder[1]).toBeGreaterThan(write.mock.invocationCallOrder[0]);
+  const submitted = "Last saved: New Workspace · monthly · Project summary · Release notes";
+  await vi.waitFor(() => expect(serialize([report])).toContain(submitted));
   await select(reset);
+  expect(serialize([layer(canvas(), "savedReport")])).toContain(submitted);
+  expect(events.filter((event) => event.type === "status" && event.error)).toEqual([]);
   expect(state().state).toMatchObject({
     $workspace: "Design Studio", $cadence: "weekly", $subscriptions: { summary: true, releases: false }, $saved: false,
   });

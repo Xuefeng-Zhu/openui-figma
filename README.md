@@ -82,8 +82,11 @@ if loading fails. See [Figma's image API](https://developers.figma.com/docs/plug
 - Record the Figma Desktop version and import the manifest using the quick start.
 - Replay **Acquisition dashboard**. Watch the header appear before playback finishes and the charts
   arrive in place. Check that existing layers stay in place and remain editable in the Layers panel.
-- Replay **Workspace preferences**. Select a cadence option on canvas and check the panel value.
-  Edit the workspace name, select **Save preferences**, then check the confirmation and reset.
+- Replay **Workspace preferences** without an API key. Watch the fields appear, then enter
+  `Beacon` in **Canvas state**. Select **First Monday of the month** and **Release notes** on
+  the canvas. Select **Save preferences** and check that **Last saved** shows
+  `Beacon · monthly · Project summary · Release notes`. **Reset** restores the form defaults
+  while the saved report stays visible. Closing the plugin clears this local copy.
 - Capture the replay and form interaction for the demo video. If testing live chat, record the
   provider and model and check that its response starts drawing during the stream.
 

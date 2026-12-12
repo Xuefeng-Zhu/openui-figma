@@ -84,8 +84,10 @@ same parser and snapshot path as a live response and requires no endpoint.
 Select one button, option, checkbox, or tab on the canvas to activate it.
 Deselect and reselect a control to activate it again. **Canvas state** shows
 lang-core state and provides editable form fields. The workspace example
-checks the required name in the form and runs the bundled local
-`validate_workspace_name` tool before setting its saved state. Register a tool
+validates the name and writes the name, cadence and report options to
+`save_workspace_preferences`. The action then reruns `get_workspace_preferences`
+to display the submitted values on the canvas. Both tools share an in-memory
+copy for the lifetime of the plugin's tool provider. Register a tool
 provider to add tool names for `Query` or `Mutation`. `@ToAssistant` starts a follow-up with the current program as
 context and reuses the conversation when the program came from chat.
 Follow-up suggestions send their displayed text and the enclosing form's
