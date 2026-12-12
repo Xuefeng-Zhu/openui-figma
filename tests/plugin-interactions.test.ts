@@ -1085,10 +1085,17 @@ outcome = TextContent("Mutation " + record.status)`;
   expect(serialize([canvas()])).toContain("Query report · Loading");
   expect(serialize([summary])).toContain("Fallback");
 
-  read.calls[0].fail(new Error("Report unavailable"));
-  await vi.waitFor(() => expect(state().tools).toContainEqual({
-    id: "report", kind: "Query", status: "error", error: expect.stringContaining("Report unavailable"),
-  }));
+  const failure = new Error("Report unavailable");
+  const diagnostic = vi.spyOn(console, "error").mockImplementationOnce(() => {});
+  try {
+    read.calls[0].fail(failure);
+    await vi.waitFor(() => expect(state().tools).toContainEqual({
+      id: "report", kind: "Query", status: "error", error: expect.stringContaining("Report unavailable"),
+    }));
+    expect(diagnostic.mock.calls).toEqual([['Query "load_report" failed:', failure]]);
+  } finally {
+    diagnostic.mockRestore();
+  }
   const retry = canvas().children.find(({ name }) => name === "Retry Query report")!;
   await select(retry);
   expect(read.calls).toHaveLength(2);
