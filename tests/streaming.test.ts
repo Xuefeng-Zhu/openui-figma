@@ -109,3 +109,32 @@ test.each(promptOptions.examples.map((example) => {
   await renderer.render(final.root);
   expect(figma.stats).toMatchObject({ created, removed });
 });
+
+test.each([
+  { block: 'TagBlock(["A",null,"B"])', field: "tags", values: ["A", null, "B"] },
+  {
+    block: 'ImageGallery([{src:"https://example.org/a.jpg",alt:"A"},null,{src:"https://example.org/b.jpg",alt:"B"}])',
+    field: "images",
+    values: [{ alt: "A" }, null, { alt: "B" }],
+  },
+  { block: 'Slider("score","discrete",0,10,1,[1,null,3],"Scores")', field: "defaultValue", values: [1, null, 3] },
+])("nullable $field preserve the list and following content", async ({ block, field, values }) => {
+  const stream = createProgramStream();
+  const figma = new FigmaMock();
+  const renderer = new FigmaRenderer(figma);
+  const source = `root = Stack([block,TextContent("OK")])\nblock = ${block}\n`;
+  for (const streaming of [true, false]) {
+    const { root, errors } = streaming ? stream.push(source) : stream.end();
+    expect(errors).toEqual([]);
+    expect(root?.props.children).toMatchObject([
+      { props: { [field]: values } },
+      { typeName: "TextContent", props: { text: "OK" } },
+    ]);
+    const diagnostics: unknown[] = [];
+    await renderer.render(root, { streaming, onError: (error) => diagnostics.push(error) });
+    expect(diagnostics).toEqual([]);
+    expect(frames(figma.currentPage.children, "root")[0].children[1]).toMatchObject({
+      children: [{ type: "TEXT", characters: "OK" }],
+    });
+  }
+});

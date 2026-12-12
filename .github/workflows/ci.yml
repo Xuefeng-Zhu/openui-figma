@@ -7,29 +7,26 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: openui-figma
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           path: openui-figma
           persist-credentials: false
       - name: Check out the official OpenUI 1.0 fixtures
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: thesysdev/openui
           ref: 1d57534909714a1006ad5614444a6bfb3532dc1d
           path: openui
           sparse-checkout: spec/fixtures/1.0
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: openui-figma/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      - name: Verify and install Node.js
+        run: bash scripts/ci-check.sh bash scripts/ci-node.sh
+      - run: bash scripts/ci-check.sh npm ci --no-audit --no-fund
+      - run: bash scripts/ci-check.sh npm run typecheck
+      - run: bash scripts/ci-check.sh npm test
+      - run: bash scripts/ci-check.sh npm run build
