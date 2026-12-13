@@ -1,4 +1,5 @@
 import type { FigmaAPI, NativeFrame, NativeNode, NativePage } from "../figma-api";
+import { saveStyle } from "./rollback";
 import { imageIdKey, type ImageFills } from "./images";
 import { descriptionKey, legibleText, solid, statementKey, type Activation, type FrameLayer, type PaintedLayer, type View } from "./view";
 
@@ -7,6 +8,7 @@ type Stretch = "row" | "column";
 interface Mounted {
   node: NativeNode;
   signature?: string;
+  scalar?: { slot: string; text: string };
   children: Map<string, Mounted>;
   stretch?: Stretch;
 }
@@ -87,10 +89,11 @@ function styleFrame(node: NativeFrame, view: FrameLayer, stretch?: Stretch) {
   node.counterAxisSizingMode = style[counter] === undefined && parentStretchAxis !== counter ? "AUTO" : "FIXED";
 }
 
-function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer) {
+function applyStyle(images: ImageFills, mounted: Mounted, view: PaintedLayer, beforeWrite?: () => void) {
   const { node } = mounted;
   const signature = JSON.stringify([mounted.stretch, view.kind === "frame" ? { ...view, children: undefined } : view]);
   if (mounted.signature === signature) return;
+  beforeWrite?.();
   node.name = view.name;
   node.visible = view.visible ?? (view.kind === "frame" ? view.style.visible : undefined) ?? true;
   node.setPluginData(descriptionKey, view.description ?? "");
@@ -162,7 +165,27 @@ interface ReconcileContext {
   actions: Map<string, Activation>;
   created: NativeNode[];
   update: (() => void)[];
+  undo: (() => void)[];
   obsolete: NativeNode[];
+}
+
+// A resolved scalar reference can insert text ahead of an existing literal.
+// Match the old subsequence before falling back to ordinal keys for typing.
+function alignScalars(previous: Map<string, Mounted>, order: Map<string, View>) {
+  if (order.size <= previous.size) return previous;
+  const old = [...previous].filter(([, layer]) => layer.scalar);
+  if (!old.length) return previous;
+  const aligned = new Map(previous);
+  for (const [key] of old) aligned.delete(key);
+  let index = 0;
+  for (const [key, view] of order) {
+    if (view.kind !== "text" || view.scalarSlot === undefined) continue;
+    const layer = old[index][1];
+    if (layer.scalar?.slot !== view.scalarSlot || layer.scalar.text !== view.text) continue;
+    aligned.set(key, layer);
+    if (++index === old.length) return aligned;
+  }
+  return previous;
 }
 
 export function reconcile(
@@ -173,7 +196,7 @@ export function reconcile(
   background?: RGB,
   stretch?: Stretch,
 ): Map<string, Mounted> {
-  const { api, images, loadImages, actions, created, update, obsolete } = context;
+  const { api, images, loadImages, actions, created, update, undo, obsolete } = context;
   const occurrences = new Map<string, number>();
   const order = new Map<string, View>();
   for (const view of views) {
@@ -181,6 +204,8 @@ export function reconcile(
     occurrences.set(view.key, occurrence + 1);
     order.set(JSON.stringify([view.key, occurrence]), view);
   }
+
+  previous = alignScalars(previous, order);
 
   // Leave unrelated page content in place.
   let start = 0;
@@ -199,7 +224,11 @@ export function reconcile(
       mounted = { ...existing };
       const { visible } = view;
       if (visible !== undefined && visible !== mounted.node.visible) {
-        update.push(() => { mounted.node.visible = visible; });
+        update.push(() => {
+          const old = mounted.node.visible;
+          undo.push(() => { mounted.node.visible = old; });
+          mounted.node.visible = visible;
+        });
         mounted.signature = undefined;
       }
     } else if (!existing || existing.node.removed || existing.node.type !== nodeTypes[view.kind]) {
@@ -213,19 +242,39 @@ export function reconcile(
     const index = next.size;
     update.push(() => {
       if (parent.children[start + index]?.id !== mounted.node.id) {
+        if (mounted.node === existing?.node) {
+          const old = parent.children.findIndex((child) => child.id === mounted.node.id);
+          if (old >= 0) undo.push(() => parent.insertChild(old, mounted.node));
+        }
         parent.insertChild(start + index, mounted.node);
       }
     });
+    function align(value: NativeNode["layoutAlign"]) {
+      const old = mounted.node.layoutAlign;
+      if (mounted.node === existing?.node) undo.push(() => { mounted.node.layoutAlign = old; });
+      mounted.node.layoutAlign = value;
+    }
     if (view.kind !== "retain") {
+      if (view.kind === "text" && view.scalarSlot !== undefined) {
+        mounted.scalar = { slot: view.scalarSlot, text: view.text };
+      }
       if (mounted.node === existing?.node) {
         if (existing.stretch && existing.stretch !== stretch) {
-          update.push(() => { mounted.node.layoutAlign = "INHERIT"; });
+          update.push(() => align("INHERIT"));
         }
         const styled = view.kind === "text" && background ? legibleText(view, background) : view;
-        update.push(() => applyStyle(images, mounted, styled));
+        update.push(() => applyStyle(images, mounted, styled, () => {
+          const restore = saveStyle(existing.node);
+          undo.push(() => {
+            try { restore(); } catch (error) {
+              existing.signature = undefined;
+              throw error;
+            }
+          });
+        }));
       }
       if (stretch && (mounted.node !== existing?.node || existing.stretch !== stretch)) {
-        update.push(() => { mounted.node.layoutAlign = "STRETCH"; });
+        update.push(() => align("STRETCH"));
       }
       if (mounted.node.type === "FRAME" && view.kind === "frame") {
         if (view.activate) actions.set(mounted.node.id, view.activate);

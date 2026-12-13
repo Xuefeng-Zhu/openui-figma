@@ -147,7 +147,7 @@ function componentBuilder(
       } else if (inArray && (typeof value === "string" || typeof value === "number" || typeof value === "boolean")) {
         // Named components can arrive before this slot while its text is still growing.
         const key = JSON.stringify([prop, "text", textIndex++]);
-        result.push(label(key, String(value), palette.text, { name: "Text" }));
+        result.push(label(key, String(value), palette.text, { name: "Text", scalarSlot: prop }));
       } else {
         for (const [field, child] of Object.entries(record(value))) visit(child, `${path}.${field}`);
       }

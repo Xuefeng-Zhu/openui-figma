@@ -109,8 +109,9 @@ from the iframe. The plugin passes PNG, JPEG, or GIF bytes to
 `figma.createImage`, caches each source for the session, and keeps the
 placeholder while loading or after an error. The same layer carries the fill,
 a short image ID, and bounded alt text. Keeping the source in memory lets even a
-large data URL use a small plugin data entry. Chart line and area variants use straight segments
-for the natural interpolation option.
+large data URL use a small plugin data entry. Line and area charts use monotone
+cubic paths for natural interpolation on runs of three or more points. Two
+points form a straight segment and an isolated point renders as a dot.
 
 ## Phase 2b
 

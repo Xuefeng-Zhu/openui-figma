@@ -83,6 +83,7 @@ export type TextSpan = { start: number; end: number } & (
 );
 
 interface TextLayer extends Layer {
+  scalarSlot?: string;
   kind: "text";
   text: string;
   color: RGB;

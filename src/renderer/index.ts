@@ -66,11 +66,12 @@ export class FigmaRenderer {
       const created: NativeNode[] = [];
       const obsolete: NativeNode[] = [];
       const actions = new Map<string, Activation>();
+      const undo: (() => void)[] = [];
       const update: (() => void)[] = [];
       try {
         // Allocate and style the new nodes before modifying any retained layer.
         const layers = reconcile(
-          { api: this.api, images: this.images, loadImages: !streaming, actions, created, update, obsolete },
+          { api: this.api, images: this.images, loadImages: !streaming, actions, created, update, undo, obsolete },
           this.page, this.layers, views,
         );
         for (const apply of update) apply();
@@ -78,6 +79,9 @@ export class FigmaRenderer {
         this.layers = layers;
         this.activations = actions;
       } catch (error) {
+        for (const restore of undo.reverse()) {
+          try { restore(); } catch (failure) { console.warn("Could not restore a layer", failure); }
+        }
         for (const node of created.reverse()) if (!node.removed) node.remove();
         throw error;
       }

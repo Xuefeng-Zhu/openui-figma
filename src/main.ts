@@ -251,12 +251,13 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
     report(result.errors[0]?.message ?? "The patch leaves no component to render.", true, id);
     return;
   }
+  const hadRejection = !!surface.rejectedDiagnostics;
+  surface.rejectedDiagnostics = undefined;
   if (result.status === "unchanged") {
-    if (id !== undefined) await redraw(page, surface, program);
+    if (id !== undefined || hadRejection) await redraw(page, surface, program);
     report("The patch contains no changes to apply.", false, id);
     return;
   }
-  surface.rejectedDiagnostics = undefined;
   if (page.id === host.currentPage.id) {
     publishState();
     post({ type: "program-source", source: program.source });
@@ -459,8 +460,12 @@ host.ui.onmessage = (message: unknown) => {
         break;
       }
       case "stream-start":
-        if (stream) await discardPreview(stream);
+        if (stream) {
+          pages.get(stream.page.id)?.program?.setPolling(true);
+          await discardPreview(stream);
+        }
         stream = { id: message.id, page: host.currentPage, theme: message.theme, patchSession: message.patchSession, diagnostics: [] };
+        pages.get(stream.page.id)?.program?.setPolling(false);
         publishState();
         break;
       case "stream-end": {
@@ -484,6 +489,7 @@ host.ui.onmessage = (message: unknown) => {
           report(error instanceof Error ? error.message : "The plugin could not finish the request.", true, message.id);
         } finally {
           try {
+            pages.get(page.id)?.program?.setPolling(true);
             await discardPreview(active);
           } finally {
             post({ type: "stream-finished", id: message.id });

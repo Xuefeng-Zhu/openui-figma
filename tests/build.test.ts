@@ -335,6 +335,14 @@ missing = ImageBlock("${brokenImage}", "Missing sample")
     expect(redLayer.getPluginData("imageAlt")).toBe("Updated alt");
     expect(posted.slice(patchReplyOffset).some((message) => message.type === "load-image")).toBe(false);
 
+    for (const [source, expected] of [
+      ['root = TextContent("old")\nroot = TextContent("new', "new"],
+      ['$label = "one"\nroot = TextContent($label)\n$label = "two', "two"],
+    ]) {
+      await ui.onmessage({ type: "stream-start", id: 6, theme: "light" });
+      await ui.onmessage({ type: "stream-end", id: 6, source, outcome: "complete" });
+      expect(serialize(figma.currentPage.children)).toContain(JSON.stringify(expected));
+    }
   } finally {
     rmSync(output, { recursive: true, force: true });
   }

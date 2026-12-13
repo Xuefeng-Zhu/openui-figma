@@ -2,6 +2,8 @@ import {
   createParser, createStore, createStreamingParser, enrichErrors, evaluate, evaluateRoot,
   type EvaluationContext, type OpenUIError, type ParseResult,
 } from "@openuidev/lang-core";
+import { normalizeEntry } from "./expressions";
+import { joinBranches } from "./program-source";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type FunctionImplementations, type LibraryDescription } from "./library";
 
@@ -40,7 +42,7 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?:
     functions,
   };
 
-  return evaluateRoot(result, { ctx, library, store, errors });
+  return evaluateRoot(normalizeEntry(result, library.components), { ctx, library, store, errors });
 }
 
 function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
@@ -59,18 +61,20 @@ function snapshot(result: ParseResult, library: PreviewLibrary, streaming = fals
 export function evaluateProgram(source: string, spec?: LibraryDescription, functions?: FunctionImplementations) {
   const library = spec ? libraryFromDescription(spec, false, functions) : defaultLibrary;
   const parser = spec ? createParser(library.toJSONSchema(), library.root) : parse;
-  return snapshot(parser.parse(source), library);
+  return snapshot(parser.parse(joinBranches(source)), library);
 }
 
 export function createProgramStream(spec?: LibraryDescription, functions?: FunctionImplementations) {
   const library = spec ? libraryFromDescription(spec, false, functions) : defaultLibrary;
   const parser = createStreamingParser(library.toJSONSchema(), library.root);
+  let source = "";
   return {
     push(chunk: string) {
-      return snapshot(parser.push(chunk), library, true);
+      source += chunk;
+      return snapshot(parser.set(joinBranches(source)), library, true);
     },
     end() {
-      return snapshot(parser.getResult(true), library);
+      return snapshot(createParser(library.toJSONSchema(), library.root).parse(joinBranches(source)), library);
     },
   };
 }

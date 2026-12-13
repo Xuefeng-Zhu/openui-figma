@@ -152,3 +152,37 @@ test.each([
     });
   }
 });
+
+test.each([
+  ['root = TextContent("old")\nroot = TextContent("new', "old", "new"],
+  ['$label = "one"\nroot = TextContent($label)\n$label = "two', "one", "two"],
+  ['root = false ? TextContent("yes") :\n  TextContent("no")', "no", "no"],
+])("preview and final values at every split of %s", (source, preview, final) => {
+  const batch = evaluateProgram(source);
+  expect(batch.root?.props.text).toBe(final);
+  for (let i = 1; i < source.length; i++) {
+    const stream = createProgramStream();
+    stream.push(source.slice(0, i));
+    expect(stream.push(source.slice(i)).root?.props.text).toBe(preview);
+    expect(stream.end()).toEqual(batch);
+  }
+});
+
+test("resolving a scalar before a literal retains the literal's native text layer", async () => {
+  const figma = new FigmaMock();
+  const renderer = new FigmaRenderer(figma);
+  const stream = createProgramStream();
+  await renderer.render(stream.push('root = Stack([early, "Late"])\n').root);
+  const root = frames(figma.currentPage.children, "root")[0];
+  const late = root.children[0];
+  await renderer.render(stream.push('early = "Early"').root);
+  expect(root.children[1]).toBe(late);
+});
+
+test("computed arrays omit unresolved refs and component members stay private", () => {
+  const stream = createProgramStream();
+  const source = 'root = TextContent("count=" + @Count([a,b]) + " member=" + a.typeName)\na = TextContent("A")\n';
+  expect(stream.push(source).root?.props.text).toBe("count=1 member=");
+  expect(stream.push('b = TextContent("B")').root?.props.text).toBe("count=2 member=");
+  expect(stream.end().root?.props.text).toBe("count=2 member=");
+});

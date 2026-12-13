@@ -435,6 +435,10 @@ test("tab selection retains panel layers and buttons dispatch ToAssistant and Op
   expect(figma.openedUrls).toEqual(["https://example.com/docs"]);
   await select(layer(canvas(), "link"), layer(canvas(), "follow"));
   expect(figma.openedUrls).toHaveLength(1);
+  await send({ type: "apply-patch", session: state().session!, source: "tabs = Tabs([first])" });
+  expect(intro.visible).toBe(true);
+  await select(layer(canvas(), "follow"));
+  expect(events.filter((event) => event.type === "to-assistant").at(-1)?.action.formState).toEqual({});
 });
 
 test("selecting a follow-up emits its text and current form values once", async () => {
@@ -1323,6 +1327,9 @@ test("an invalid replacement leaves the live program and layers usable, and a qu
   await select(button);
   expect(events).toContainEqual(expect.objectContaining({ type: "to-assistant", action: expect.objectContaining({ source }) }));
 
+  await send({ type: "apply-patch", session: session!, source });
+  expect(errors()).toEqual({ type: "diagnostics", errors: [] });
+
   const query = 'data = Query("load", {}, null)';
   await send({ type: "apply-patch", session: session!, source: `root = data == null ? null : BadWidget()\n${query}` });
   expect(load).not.toHaveBeenCalled();
@@ -1450,4 +1457,131 @@ test("query-driven entries recover when data arrives during a cancelled edit str
   expect(state().session).toBe(session);
   expect(state().tools).toEqual([]);
   expect(load).toHaveBeenCalledOnce();
+});
+
+test("a title patch retains independent tools, their dependencies and cached reads", async () => {
+  const read = vi.fn(async () => "cached");
+  const { send, state, canvas } = await plugin((library) => library.setToolProvider({ read }));
+  await send({ type: "render", theme: "light", source: `root = TextContent("before")
+n = 8
+args = {n:n}
+q = Query("read", args, "loading")
+writeIt = Mutation("write", {arg:other})
+other = 42
+unused = 3
+$a = 4` });
+  const session = state().session!;
+  await send({ type: "stream-start", id: 60, theme: "light", patchSession: session });
+  await send({ type: "stream-end", id: 60, outcome: "complete",
+    source: 'root = false ? TextContent("yes") :\n TextContent("after")' });
+  expect(serialize([canvas()])).toContain("after");
+  for (const id of ["n", "args", "q", "writeIt", "other", "$a"]) expect(state().source).toContain(`\n${id} =`);
+  expect(state().source).not.toContain("unused");
+  await send({ type: "apply-patch", session, source: "root = TextContent(q)\nwriteIt = null" });
+  expect(state().source).not.toContain("other =");
+  expect(serialize([canvas()])).toContain("cached");
+  expect(read).toHaveBeenCalledOnce();
+});
+
+test.each(["cancelled", "failed", "complete"] as const)("polling pauses and resumes once after a %s edit", async (outcome) => {
+  const read = vi.fn(async () => "cached");
+  const { send, state, canvas } = await plugin((library) => library.setToolProvider({ read }));
+  vi.useFakeTimers();
+  try {
+    await send({ type: "render", theme: "light", source: 'q = Query("read", {}, "loading", 1)\nroot = TextContent(q)' });
+    await vi.advanceTimersByTimeAsync(0);
+    await send({ type: "stream-start", id: 61, theme: "light", patchSession: state().session! });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(read).toHaveBeenCalledOnce();
+    await send({ type: "stream-end", id: 61, outcome, source: 'root = TextContent("value " + q)' });
+    expect(serialize([canvas()])).toContain("cached");
+    expect(read).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("record fields named value survive commit and Set", async () => {
+  const { send, select, canvas } = await plugin();
+  const source = `$record = {value:"listed", label:"Ada"}
+root = Stack([summary, update])
+summary = TextContent($record.value + " " + $record.label)
+update = Button("Update", @Set($record, {value:"saved", label:"Grace"}))`;
+  await send({ type: "stream-start", id: 62, theme: "light" });
+  await send({ type: "stream-preview", id: 62, root: createProgramStream().push(source).root });
+  expect(serialize([canvas()])).toContain("listed Ada");
+  await send({ type: "stream-end", id: 62, source, outcome: "complete" });
+  expect(serialize([canvas()])).toContain("listed Ada");
+  await select(layer(canvas(), "update"));
+  expect(serialize([canvas()])).toContain("saved Grace");
+});
+
+test("a secondary submit validates and sends only live fields of the enclosing form", async () => {
+  const write = vi.fn(async () => "ok");
+  const { send, state, events, select, canvas } = await plugin((library) => library.setToolProvider({ write }));
+  await send({ type: "render", theme: "light", source: `$name = ""
+$other = 42
+root = Form("f", Buttons([submit, cancel]), [FormControl("Who", who), FormControl("Second", second)])
+who = Input("who", null, "text", {required:true}, $name)
+second = Input("second")
+writeIt = Mutation("write", {name:$name})
+submit = Button("Submit", Action([@Run(writeIt), @ToAssistant("save")]), "secondary")
+cancel = Button("Cancel", @ToAssistant("cancel"), "secondary")` });
+  const replies = () => events.filter((event) => event.type === "to-assistant");
+  await select(layer(canvas(), "submit"));
+  expect(write).not.toHaveBeenCalled();
+  expect(state().fields[0].error).toContain("required");
+  await select(layer(canvas(), "cancel"));
+  expect(replies()[0].action.text).toBe("cancel");
+  for (const [i, value] of ["Grace", "K"].entries()) {
+    await send({ type: "edit-field", session: state().session!, field: state().fields[i].id, value });
+  }
+  await select(layer(canvas(), "submit"));
+  await vi.waitFor(() => expect(replies()).toHaveLength(2));
+  expect(write).toHaveBeenCalledOnce();
+  expect(replies()[1].action.formState).toEqual({ f: {
+    who: { componentType: "input", value: "Grace" }, second: { componentType: "input", value: "K" },
+  } });
+});
+
+test("a late retained text failure restores native edits, order, actions and signatures", async () => {
+  const { send, state, canvas, select, figma } = await plugin();
+  const source = `root = Stack([link, a, b])
+a = TextContent("A")
+b = TextContent("B")
+link = Button("Open", @OpenUrl("https://example.com/old"))`;
+  await send({ type: "render", theme: "light", source });
+  const session = state().session!;
+  const link = layer(canvas(), "link");
+  const a = layer(canvas(), "a").children[0];
+  const b = layer(canvas(), "b").children[0];
+  if (a.type !== "TEXT" || b.type !== "TEXT") throw new Error("Expected text");
+  a.characters = "Designer";
+  a.fontSize = 24;
+  const before = serialize([canvas()]);
+  const setter = vi.spyOn(b, "characters", "set").mockImplementationOnce(() => { throw new Error("late write"); });
+  const patch = source.replace("[link, a, b]", "[a, link, b]").replace("old", "new").replace('"A"', '"newA"').replace('"B"', '"newB"');
+  await send({ type: "apply-patch", session, source: patch });
+  expect(setter).toHaveBeenCalledWith("newB");
+  expect(serialize([canvas()])).toBe(before);
+  await send({ type: "set-theme", session, theme: "light" });
+  expect(serialize([canvas()])).toBe(before);
+  expect(layer(canvas(), "a").children[0]).toBe(a);
+  expect(state().source).toBe(source);
+  await select(link);
+  expect(figma.openedUrls).toEqual(["https://example.com/old"]);
+  await send({ type: "apply-patch", session, source: patch });
+  expect(a.characters).toBe("newA");
+  expect(b.characters).toBe("newB");
+});
+
+test("nested Each bindings shadow outer names and expressions omit missing array members", async () => {
+  const { send, canvas } = await plugin();
+  await send({ type: "render", theme: "light", source: `a = TextContent("A")
+root = Stack([TextContent("each=" + @Each([1,2],"x",@Each([8,9],"x",x))),
+  TextContent("count=" + @Count([a,b]) + " member=" + a.typeName)])` });
+  expect(serialize([canvas()])).toContain("each=8,9,8,9");
+  expect(serialize([canvas()])).toContain('"count=1 member="');
 });

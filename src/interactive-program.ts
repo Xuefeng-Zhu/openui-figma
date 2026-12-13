@@ -1,7 +1,9 @@
-import { ACTION_STEPS, mergeStatements, split, tokenize, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { ACTION_STEPS, evaluateRoot, mergeStatements, split, tokenize, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { TableDraft } from "./editable-table";
+import { normalizeEntry } from "./expressions";
 import { FigmaLibrary } from "./figma-library";
+import { committedSource, joinBranches, mergeProgram } from "./program-source";
 import { prepareInteractions } from "./interactions";
 import { evaluateProgram } from "./language";
 import type { FieldValue, ToolActivity } from "./protocol";
@@ -28,7 +30,7 @@ type PatchResult = { status: "unchanged" | "applied" } | { status: "rejected"; e
 const [openParen, nullLiteral, closeParen] = tokenize("(null)");
 
 function explicitlyDeletes(patch: string, entry: string): boolean {
-  const statement = split(tokenize(mergeStatements("", patch))).reverse().find(({ id }) => id === entry);
+  const statement = split(tokenize(mergeStatements("", joinBranches(patch)))).reverse().find(({ id }) => id === entry);
   if (!statement) return false;
   const { tokens } = statement;
   let first = 0;
@@ -52,11 +54,14 @@ function canRenderAfterQuery(expression: ParseResult["rootExpression"]): boolean
 
 export class InteractiveProgram {
   private readonly runtime;
+  private program: string;
+  private entry?: { parsed: ParseResult; normalized: ReturnType<typeof normalizeEntry> };
   private currentView?: RendererView;
   private mounted = false;
   private unsubscribe?: () => void;
   private errors: OpenUIError[] = [];
   private readonly showFieldErrors = new Set<string>();
+  private payload?: ReturnType<typeof prepareInteractions>["payload"];
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
   private readonly dismissals = new Map<string, { timer: ReturnType<typeof setTimeout>; dismiss: () => void }>();
   private readonly tableDrafts = new Map<string, TableDraft>();
@@ -65,10 +70,16 @@ export class InteractiveProgram {
     readonly id: number, private currentSource: string, onAction: (event: ActionEvent, source: string) => void,
     private readonly library = new FigmaLibrary(),
   ) {
+    this.program = committedSource(currentSource);
     this.runtime = createRendererRuntime({
       library: library.toRuntimeLibrary(),
       toolProvider: () => library.getToolProvider(),
-      callbacks: () => ({ onAction: (event) => { if (this.mounted) onAction(event, this.source); }, onError: (errors) => { this.errors = errors; } }),
+      callbacks: () => ({
+        onAction: (event) => {
+          if (this.mounted && this.payload) onAction({ ...event, formState: this.payload(event.formName) }, this.source);
+        },
+        onError: (errors) => { this.errors = errors; },
+      }),
     });
   }
 
@@ -77,8 +88,8 @@ export class InteractiveProgram {
   }
 
   async applyPatch(patch: string, paint: (view: ReturnType<InteractiveProgram["render"]>) => Promise<void>): Promise<PatchResult> {
-    const base = mergeStatements("", this.currentSource);
-    const merged = mergeStatements(base, patch);
+    const base = mergeStatements("", this.program);
+    const merged = mergeProgram(base, patch);
     if (merged === base) return { status: "unchanged" };
     const { root, result, errors } = evaluateProgram(merged, this.library.toSpec(), this.library.getFunctionImplementations());
     // The merger also interprets some malformed expressions as null. Require an explicit deletion
@@ -89,7 +100,7 @@ export class InteractiveProgram {
     if (!root && !deleted && !canRenderAfterQuery(result.rootExpression)) {
       // A dynamic root may depend on live edits that the defaults-only preview cannot see.
       if (!result.rootExpression || !this.runtime.render(merged, false).tree.root) {
-        if (result.rootExpression) this.runtime.render(this.source, false);
+        if (result.rootExpression) this.runtime.render(this.program, false);
         return { status: "rejected", errors };
       }
     }
@@ -100,6 +111,7 @@ export class InteractiveProgram {
       throw error;
     }
     this.currentSource = merged;
+    this.program = committedSource(merged);
     return { status: "applied" };
   }
 
@@ -139,15 +151,30 @@ export class InteractiveProgram {
   }
 
   render(source = this.source) {
-    this.runtime.render(source, false);
+    const program = source === this.source ? this.program : committedSource(source);
+    const { view: initial } = this.runtime.render(program, false);
+    // Only field records are wrapped. A $variable can be an arbitrary object.
+    const { store, evaluationContext } = initial;
+    if (evaluationContext !== this.currentView?.evaluationContext) {
+      const read = evaluationContext.getState;
+      evaluationContext.getState = (key) => key.startsWith("$") ? store.get(key) : read(key);
+    }
     this.runtime.commit();
-    const { tree: { root }, view } = this.runtime.render(source, false);
+    const { tree, view } = this.runtime.render(program, false);
     this.runtime.commit();
     this.currentView = view;
+    const parsed = this.runtime.getParseResult();
+    const library = this.library.toRuntimeLibrary();
+    if (parsed && parsed !== this.entry?.parsed) {
+      this.entry = { parsed, normalized: normalizeEntry(parsed, library.components) };
+    }
+    const root = parsed && this.entry && this.entry.normalized !== parsed
+      ? evaluateRoot(this.entry.normalized, { ctx: view.evaluationContext, library, store })
+      : tree.root;
     const display = root && prepareInteractions(root, view, this.showFieldErrors, this.tableDrafts);
     this.updateDismissals(display ? display.dismissals : undefined);
+    this.payload = display?.payload;
     this.edits = display?.edits ?? new Map();
-    const parsed = this.runtime.getParseResult();
     const tools = toolActivity(parsed, view);
     const waitingForRoot = !root && canRenderAfterQuery(parsed?.rootExpression) && tools.some(({ kind }) => kind === "Query");
     const errors = waitingForRoot
@@ -158,6 +185,17 @@ export class InteractiveProgram {
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
       tables: display?.tables, state: view.store.getSnapshot(), errors, tools,
     };
+  }
+
+  setPolling(enabled: boolean) {
+    const view = this.currentView;
+    const queries = this.runtime.getParseResult()?.queryStatements;
+    if (!view || !queries?.some((query) => query.refreshAST)) return;
+    // Changing only the interval preserves the manager, cache and pending reads.
+    view.queryManager.evaluateStatements(
+      enabled ? queries : queries.map((query) => ({ ...query, refreshAST: null })),
+      view.evaluationContext,
+    );
   }
 
   retryTool(id: string) {

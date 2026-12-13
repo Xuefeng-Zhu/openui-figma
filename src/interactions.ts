@@ -25,6 +25,21 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
   const edits = new Map<string, Edit>();
   const fields: PanelField[] = [];
   const fieldErrors = new Map<ElementNode, string>();
+  const bindings = new Map<string | undefined, Map<string, () => unknown>>();
+  const tableNames = new Set<string>();
+  // Read bindings at dispatch time so earlier Set/Reset steps are reflected.
+  function payload(form?: string): Record<string, unknown> {
+    const values: Record<string, unknown> = Object.create(null);
+    if (!form) {
+      for (const [key, value] of Object.entries(view.store.getSnapshot())) {
+        if (key.startsWith("$") || tableNames.has(key)) values[key] = value;
+      }
+    } else if (tableNames.has(form) && !bindings.has(form)) {
+      return { [form]: view.store.get(form) };
+    }
+    for (const [key, read] of bindings.get(form) ?? []) values[key] = read();
+    return form ? { [form]: values } : values;
+  }
   const invalidForms = new Map<string, string[]>();
   const dismissals = new Map<string, () => void>();
   const tables = new Map<ElementNode, TableControls>();
@@ -54,19 +69,18 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
     }
 
     const action = raw.action as ActionPlan | undefined;
-    if (typeName === "Button" || typeName === "IconButton" || Array.isArray(action?.steps)) {
+    if (typeName === "Button" || typeName === "IconButton" || typeName === "FollowUpItem" || Array.isArray(action?.steps)) {
+      const label = text(raw.label ?? raw.title ?? raw.name ?? raw.text);
       actions.set(node, () => {
-        if (scope && isSubmission(raw.variant, action)) {
+        if (scope && isSubmission(label, action)) {
           const invalid = invalidForms.get(scope.path);
           if (invalid) {
             for (const key of invalid) showFieldErrors.add(key);
             return;
           }
         }
-        return view.triggerAction(text(raw.label ?? raw.title ?? raw.name ?? raw.text), form, action ?? undefined);
+        return view.triggerAction(label, form, action ?? undefined);
       });
-    } else if (typeName === "FollowUpItem") {
-      actions.set(node, () => view.triggerAction(text(props.text), form));
     } else if (typeName === "Modal" || typeName === "Callout") {
       const key = typeName === "Modal" ? "open" : "visible";
       const binding = raw[key];
@@ -88,6 +102,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
       }
     } else if (typeName === "EditableTable") {
       const name = text(raw.name);
+      if (name) tableNames.add(name);
       const id = name || value.statementId || value.componentId || path;
       let draft = drafts.get(id);
       if (!draft) {
@@ -104,7 +119,8 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
     } else if (typeName === "Tabs") {
       const items = elements(props.items);
       const key = `Tabs/${value.statementId ?? value.componentId ?? path}`;
-      props.activeTab = view.store.get(key);
+      const selected = view.store.get(key);
+      props.activeTab = items.some((item) => item.props.value === selected) ? selected : undefined;
       for (const item of items) {
         if (typeof item.props.value === "string") {
           actions.set(item, () => view.store.set(key, item.props.value));
@@ -170,6 +186,13 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
       } else {
         inputFields(typeName, raw, path, label, props.value, field, register);
       }
+      let entries = bindings.get(form);
+      if (!entries) bindings.set(form, entries = new Map());
+      const binding = raw.value;
+      entries.set(name, () => ({
+        componentType: typeName.toLowerCase(),
+        value: isReactiveAssign(binding) ? view.store.get(binding.target) : (view.getFieldValue(form, name) ?? props.value ?? null),
+      }));
       const error = fieldError(props.value, parseStructuredRules(props.rules));
       if (error) {
         if (scope) {
@@ -186,7 +209,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
     return node;
   }
 
-  return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors, dismissals, tables };
+  return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors, dismissals, tables, payload };
 }
 
 function inputFields(

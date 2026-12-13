@@ -18,7 +18,7 @@ interface Children {
 
 export type NativeFrame = NamedNode & Geometry & Paints & FrameLayout & Children &
   Pick<FrameNode, "type" | "cornerRadius">;
-export type NativeText = NamedNode & Geometry &
+export type NativeText = NamedNode & Geometry & Partial<Pick<TextNode, "getStyledTextSegments">> &
   Pick<TextNode, "type" | "fills" | "fontName" | "fontSize" | "characters" | "textAutoResize" |
     "textAlignHorizontal" | "textDecoration" | "setRangeFontName" | "setRangeHyperlink">;
 export type NativeRectangle = NamedNode & Geometry & Paints & Pick<RectangleNode, "type" | "cornerRadius">;

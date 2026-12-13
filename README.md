@@ -29,6 +29,7 @@ Acquisition dashboard** to stream a sample without an API key.
 - OpenUI Lang 1.0 conformance against the official fixtures: Level 1 59/59, Level 2 12/12.
 - All 84 default component signatures rendered as native layers (auto-layout frames, editable text,
   table grids, vector/shape charts, image fills), light and dark themes, theme token overrides.
+  Line and area charts use monotone cubic paths for natural curves with three or more consecutive points.
   Mixed child arrays render strings, numbers and booleans as editable text, including nested arrays.
 - Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
   layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
@@ -56,7 +57,6 @@ Acquisition dashboard** to stream a sample without an API key.
 
 ### In progress
 - Verification inside Figma Desktop, including layout and live provider behavior.
-- Line and area charts use straight segments for natural curves.
 - Figma Community publishing (not yet submitted), demo video.
 
 ## Paste or chat

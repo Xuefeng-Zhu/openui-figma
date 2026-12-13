@@ -1,10 +1,11 @@
 import { ACTION_STEPS, validate, type ActionPlan, type ParsedRule } from "@openuidev/lang-core";
 
-export function isSubmission(variant: unknown, action?: ActionPlan): boolean {
-  return (variant === undefined || variant === null || variant === "primary") &&
-    (!action?.steps || action.steps.some((step) =>
-      step.type === ACTION_STEPS.ToAssistant || step.type === "custom_action" ||
-      (step.type === ACTION_STEPS.Run && step.refType === "mutation")));
+export function isSubmission(label: string, action?: ActionPlan): boolean {
+  // A write always submits, even when combined with reset or cancellation.
+  if (action?.steps?.some((step) => step.type === "custom_action" ||
+      (step.type === ACTION_STEPS.Run && step.refType === "mutation"))) return true;
+  return !/^cancel$/i.test(label.trim()) &&
+    (!action?.steps || action.steps.some((step) => step.type === ACTION_STEPS.ToAssistant));
 }
 
 function hasUrlHost(value: string): boolean {
