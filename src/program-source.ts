@@ -64,5 +64,5 @@ export function mergeProgram(base: string, patch: string): string {
     });
   }
   return statements.filter(({ id }) => reachable.has(id))
-    .map(({ start, end }) => source.slice(start, end).trimEnd()).join("\n");
+    .map(({ start, end }) => source.slice(start, end).replace(/\s+$/, "")).join("\n");
 }
