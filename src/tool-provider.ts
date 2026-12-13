@@ -44,3 +44,25 @@ export function withLocalTools(provider?: ToolProviderInput): NonNullable<ToolPr
   }
   return Object.assign(Object.create(null), localTools, provider);
 }
+
+// The manager may start a dependent read or a queued refresh as an earlier
+// request settles. Gate actual provider calls, including MCP calls, until the
+// edit finishes and the active set of queries is known.
+export function deferredProvider(
+  provider: NonNullable<ToolProviderInput>,
+  ready: (name: string, args: Record<string, unknown>) => Promise<boolean>,
+): NonNullable<ToolProviderInput> {
+  if (isMcpClient(provider)) {
+    return {
+      async callTool(params, options) {
+        if (!await ready(params.name, params.arguments ?? {})) return { content: [] };
+        return provider.callTool(params, options);
+      },
+    };
+  }
+  const deferred: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = Object.create(null);
+  for (const [name, call] of Object.entries(provider)) {
+    deferred[name] = async args => await ready(name, args) ? call(args) : null;
+  }
+  return deferred;
+}

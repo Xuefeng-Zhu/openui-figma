@@ -1294,7 +1294,8 @@ test.each([false, true])("deleting the final entry removes the canvas and leaves
   expect(state()).toMatchObject({ session, source: "", fields: [], tools: [], state: {} });
   expect(events.filter(({ type }) => type === "program-source").at(-1)).toEqual({ type: "program-source", source: "" });
   expect(events.filter((message) => message.type === "status").at(-1)).toMatchObject({ text: "Patch applied.", error: false });
-  await send({ type: "apply-patch", session, source: 'root = TextContent("Restored")' });
+  await send({ type: "apply-patch", session, source: 'root = TextContent("old")\nroot = TextContent("Restored")\ngone = null' });
+  expect(state().source).toBe('root = TextContent("Restored")');
   expect(state().session).toBe(session);
   expect(serialize(figma.currentPage.children)).toContain("Restored");
 });
@@ -1481,6 +1482,8 @@ $a = 4` });
   expect(state().source).not.toContain("other =");
   expect(serialize([canvas()])).toContain("cached");
   expect(read).toHaveBeenCalledOnce();
+  await send({ type: "apply-patch", session, source: 'q = null\nroot = TextContent("done")' });
+  expect(state().source).toBe('root = TextContent("done")\n$a = 4');
 });
 
 test.each(["cancelled", "failed", "complete"] as const)("polling pauses and resumes once after a %s edit", async (outcome) => {
@@ -1562,9 +1565,10 @@ link = Button("Open", @OpenUrl("https://example.com/old"))`;
   a.fontSize = 24;
   const before = serialize([canvas()]);
   const setter = vi.spyOn(b, "characters", "set").mockImplementationOnce(() => { throw new Error("late write"); });
-  const patch = source.replace("[link, a, b]", "[a, link, b]").replace("old", "new").replace('"A"', '"newA"').replace('"B"', '"newB"');
+  const patch = '$pending = "new"\n' + source.replace("[link, a, b]", "[a, link, b]").replace("old", "new").replace('"A"', '"newA"').replace('"B"', '"newB"');
   await send({ type: "apply-patch", session, source: patch });
   expect(setter).toHaveBeenCalledWith("newB");
+  expect(state().state).not.toHaveProperty("$pending");
   expect(serialize([canvas()])).toBe(before);
   await send({ type: "set-theme", session, theme: "light" });
   expect(serialize([canvas()])).toBe(before);
@@ -1572,6 +1576,7 @@ link = Button("Open", @OpenUrl("https://example.com/old"))`;
   expect(state().source).toBe(source);
   await select(link);
   expect(figma.openedUrls).toEqual(["https://example.com/old"]);
+  expect(state().state).not.toHaveProperty("$pending");
   await send({ type: "apply-patch", session, source: patch });
   expect(a.characters).toBe("newA");
   expect(b.characters).toBe("newB");
@@ -1584,4 +1589,190 @@ root = Stack([TextContent("each=" + @Each([1,2],"x",@Each([8,9],"x",x))),
   TextContent("count=" + @Count([a,b]) + " member=" + a.typeName)])` });
   expect(serialize([canvas()])).toContain("each=8,9,8,9");
   expect(serialize([canvas()])).toContain('"count=1 member="');
+});
+
+test("stored retries discard earlier definitions on both sides of an edit", async () => {
+  const { send, canvas, state } = await plugin();
+  const retry = (old: string, next: string) =>
+    `]]>openui:content\n${old}\n]]>openui:content\n${next}\n]]>openui:end`;
+  await send({ type: "render", theme: "light",
+    source: retry('a = TextContent("obsolete base")', 'root = Stack([t,a,b])\nt = TextContent("ok")') });
+  expect(state().source).toBe('root = Stack([t,a,b])\nt = TextContent("ok")');
+  const session = state().session!;
+  await send({ type: "apply-patch", session, source: retry('b = TextContent("obsolete patch")',
+    't = false ? TextContent("wrong") : // else\n TextContent("https://example.org/#changed")') });
+  expect(serialize([canvas()])).toContain("https://example.org/#changed");
+  expect(state().source).not.toContain("obsolete");
+  expect(serialize([canvas()])).not.toContain("obsolete");
+});
+
+test("stream-end closes a redefinition after a comment at every split", async () => {
+  const { send, canvas, state, events } = await plugin();
+  const source = 'root = TextContent("old")\nroot = TextContent("new" # tail';
+  for (let id = 1; id < source.length; id++) {
+    const parser = createProgramStream();
+    await send({ type: "stream-start", id, theme: "light" });
+    for (const chunk of [source.slice(0, id), source.slice(id)]) {
+      await send({ type: "stream-preview", id, root: parser.push(chunk).root });
+    }
+    const batch = parser.end();
+    await send({ type: "stream-end", id, source, outcome: "complete" });
+    expect(serialize([canvas()])).toContain('"new"');
+    expect(batch.root?.props.text).toBe("new");
+    expect(state().state).toEqual(batch.result.stateDeclarations);
+    expect(events.filter(event => event.type === "diagnostics").at(-1)?.errors).toEqual(batch.errors);
+  }
+});
+
+test("a rootless retry removes only the preview and cancellation restores the session", async () => {
+  const { send, figma, state, canvas } = await plugin();
+  await send({ type: "render", theme: "light", source: 'root = TextContent("saved")' });
+  const saved = canvas();
+  const session = state().session;
+  await send({ type: "stream-start", id: 77, theme: "light" });
+  await send({ type: "stream-preview", id: 77, root: createProgramStream().push('root = TextContent("abandoned")').root });
+  expect(figma.currentPage.children).toHaveLength(2);
+  await send({ type: "stream-preview", id: 77, root: null });
+  expect(figma.currentPage.children).toEqual([saved]);
+  await send({ type: "stream-end", id: 77, source: "retrying", outcome: "cancelled" });
+  expect(canvas()).toBe(saved);
+  expect(state().session).toBe(session);
+});
+
+test("required controls submit resolved defaults and re-read bindings after Set", async () => {
+  const { send, select, events, state, canvas } = await plugin();
+  await send({ type: "render", theme: "light", source: `$q = null
+$s = null
+$c = {}
+root = Form("f", Buttons([go, change]), [FormControl("Quality", choice), FormControl("Size", size), FormControl("Extras", extras)])
+choice = RadioGroup("quality", [RadioItem("High","fast","hi"), RadioItem("Low","slow","lo")], "hi", {required:true}, $q)
+size = Slider("size", "discrete", 0, 10, 1, [5], "Size", {required:true}, $s)
+extras = CheckBoxGroup("extras", [CheckBoxItem("A","option","a",true), CheckBoxItem("B","option","b",false)], {required:true}, $c)
+go = Button("Go", @ToAssistant("send"))
+change = Button("Change", Action([@Set($q,"lo"), @Set($s,[7]), @Set($c,{b:true}), @ToAssistant("updated")]))` });
+  expect(state().fields.map(field => field.value)).toEqual(["hi", "5", true, false]);
+  await select(layer(canvas(), "go"));
+  await select(layer(canvas(), "change"));
+  expect(events.filter(event => event.type === "to-assistant").map(event => event.action.formState)).toMatchObject([
+    { f: { quality: { value: "hi" }, size: { value: [5] }, extras: { value: { a: true, b: false } } } },
+    { f: { quality: { value: "lo" }, size: { value: [7] }, extras: { value: { a: true, b: true } } } },
+  ]);
+});
+
+test("computed defaults and provider arguments use the same scoping and omission as text", async () => {
+  const read = vi.fn(async () => "done");
+  const write = vi.fn(async () => "saved");
+  const { send, canvas, state, select } = await plugin(library => library.setToolProvider({ read, write }));
+  const count = "@Count([a,z])";
+  const nested = '@Each([1,2],"x",@Each([8,9],"x",x))';
+  const args = `{n:${count}, m:${nested}}`;
+  const source = `a = 1
+$n = ${count}
+$m = ${nested}
+q = Query("read", ${args}, ${args})
+w = Mutation("write", ${args})
+root = Stack([TextContent("n="+$n+" m="+$m), TextContent("default="+q.n), go])
+go = Button("Go", @Run(w))`;
+  const expected = { n: 1, m: [[8, 9], [8, 9]] };
+  const preview = createProgramStream().push(source);
+  expect(preview.root?.props.children).toMatchObject([
+    { props: { text: "n=1 m=8,9,8,9" } }, { props: { text: "default=1" } }, { typeName: "Button" },
+  ]);
+  await send({ type: "render", theme: "light", source });
+  expect(state().state).toMatchObject({ $n: expected.n, $m: expected.m });
+  expect(read).toHaveBeenCalledWith(expected);
+  await select(layer(canvas(), "go"));
+  expect(write).toHaveBeenCalledWith(expected);
+});
+
+test.each(["complete", "cancelled", "removed"])("dependent reads wait for an edit to finish (%s)", async mode => {
+  let finish!: (value: { id: number }) => void;
+  const first = () => new Promise<{ id: number }>(resolve => { finish = resolve; });
+  const second = vi.fn(async () => "ready");
+  const { send, state, canvas } = await plugin(library => library.setToolProvider({ first, second }));
+  await send({ type: "render", theme: "light", source: `a = Query("first", {}, {id:0})
+b = Query("second", {id:a.id}, "waiting")
+root = TextContent("value="+b)` });
+  await send({ type: "stream-start", id: 82, theme: "light", patchSession: state().session! });
+  finish({ id: 42 });
+  await send({ type: "get-settings" });
+  await send({ type: "get-settings" });
+  expect(second).not.toHaveBeenCalled();
+  await send({ type: "stream-end", id: 82, outcome: mode === "cancelled" ? "cancelled" : "complete",
+    source: mode === "removed" ? 'root = TextContent("removed")\nb = null' : 'root = TextContent("next="+b)' });
+  await send({ type: "get-settings" });
+  if (mode === "removed") expect(second).not.toHaveBeenCalled();
+  else {
+    await vi.waitFor(() => expect(serialize([canvas()])).toContain("ready"));
+    expect(second).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledWith({ id: 42 });
+  }
+});
+
+test("rapid filter changes retain the last successful query until the current one settles", async () => {
+  const pending = new Map<string, (result: number) => void>();
+  const usage = ({ days }: Record<string, unknown>) => new Promise<number>(resolve => pending.set(String(days), resolve));
+  const { send, state, canvas } = await plugin(library => library.setToolProvider({ usage }));
+  await send({ type: "render", theme: "light", source: `$days = "7"
+q = Query("usage", {days:$days}, 0)
+root = Stack([Input("days",null,null,null,$days), TextContent("visits="+q)])` });
+  pending.get("7")!(6);
+  await vi.waitFor(() => expect(serialize([canvas()])).toContain("visits=6"));
+  for (const value of ["30", "90"]) {
+    await send({ type: "edit-field", session: state().session!, field: state().fields[0].id, value });
+    expect(serialize([canvas()])).toContain("visits=6");
+  }
+  pending.get("90")!(95);
+  await vi.waitFor(() => expect(serialize([canvas()])).toContain("visits=95"));
+  pending.get("30")!(31);
+  await send({ type: "get-settings" });
+  expect(serialize([canvas()])).toContain("visits=95");
+});
+
+test("a failed paint cannot add defaults or start new reads in the previous session", async () => {
+  const read = vi.fn(async () => "unexpected");
+  const { send, state, canvas, figma, events, select } = await plugin(library => library.setToolProvider({ read }));
+  const source = 'root = Stack([go])\ngo = Button("Send")';
+  await send({ type: "render", theme: "light", source });
+  const go = layer(canvas(), "go");
+  vi.spyOn(figma, "createText").mockImplementationOnce(() => { throw new Error("allocation failed"); });
+  await send({ type: "apply-patch", session: state().session!,
+    source: 'root = Stack([go, TextContent($new)])\n$new = "discard"\nq = Query("read", {})' });
+  await select(go);
+  expect(state().source).toBe(source);
+  expect(state().state).toEqual({});
+  expect(events.filter(event => event.type === "to-assistant").at(-1)?.action.formState).toEqual({});
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("a corrected conditional clears the prior runtime diagnostic without repeating it", async () => {
+  const { send, events, canvas } = await plugin();
+  const render = (source: string) => send({ type: "render", theme: "light", source });
+  await render('root = false ? TextContent("no") : null');
+  const fixed = 'root = @Count([1,missing]) == 1 ? TextContent("fixed") : null';
+  await render(fixed);
+  await render(fixed);
+  expect(serialize([canvas()])).toContain("fixed");
+  expect(events.filter(event => event.type === "diagnostics").map(event => event.errors)).toEqual([
+    [expect.objectContaining({ source: "runtime", code: "no-root" })], [],
+  ]);
+});
+
+test("a refresh queued behind an in-flight read starts once after the edit", async () => {
+  let finish!: (value: string) => void;
+  const read = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const { send, select, canvas, state } = await plugin(library => library.setToolProvider({ read }));
+  await send({ type: "render", theme: "light", source: `q = Query("read", {}, "waiting")
+root = Stack([TextContent(q), refresh])
+refresh = Button("Refresh", @Run(q))` });
+  await select(layer(canvas(), "refresh"));
+  await send({ type: "stream-start", id: 88, theme: "light", patchSession: state().session! });
+  finish("first");
+  await send({ type: "get-settings" });
+  await send({ type: "get-settings" });
+  expect(read).toHaveBeenCalledOnce();
+  await send({ type: "stream-end", id: 88, source: "", outcome: "cancelled" });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  finish("refreshed");
+  await vi.waitFor(() => expect(serialize([canvas()])).toContain("refreshed"));
 });

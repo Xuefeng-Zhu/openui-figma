@@ -4,9 +4,34 @@ const [question, colon, newline] = tokenize("?:\n");
 const opening = new Set(tokenize("([{").slice(0, 3).map(({ t }) => t));
 const closing = new Set(tokenize(")]}").slice(0, 3).map(({ t }) => t));
 
+// Remove comments before joining lines or appending closing delimiters.
+// Neither operation is safe on raw text ending in a line comment.
+function withoutComments(source: string) {
+  if (!source.includes("#") && !source.includes("//")) return source;
+  let quote = "";
+  let start = 0;
+  let clean = "";
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === "#" || (c === "/" && source[i + 1] === "/")) {
+      clean += source.slice(start, i);
+      start = source.indexOf("\n", i);
+      if (start < 0) return clean;
+      i = start;
+    }
+  }
+  return clean + source.slice(start);
+}
+
 // Keep the false branch in the same statement for both core splitters.
 // Token offsets avoid touching colons or newlines inside string literals.
 export function joinBranches(source: string): string {
+  source = withoutComments(source);
   if (!source.includes("?") || !/:[ \t\r]*\n/.test(source)) return source;
   let depth = 0;
   let pending = 0;
@@ -42,9 +67,19 @@ export function committedSource(source: string): string {
 
 export function mergeProgram(base: string, patch: string): string {
   // Defer core's single-root collection until all independent tools are known.
-  const changes = joinBranches(patch);
+  const changes = committedSource(patch);
   if (!mergeStatements("", changes)) return base;
-  const source = mergeStatements(base, changes, "");
+  // Core returns every statement verbatim on an empty base. Apply the same
+  // last-definition and deletion rules even after deleting the sole root.
+  let source = mergeStatements(base, changes, "");
+  if (!base) {
+    const definitions = new Map<string, string>();
+    for (const { id, tokens, start, end } of split(tokenize(source))) {
+      if (parseExpression(tokens).k === "Null") definitions.delete(id);
+      else definitions.set(id, source.slice(start, end).replace(/\s+$/, ""));
+    }
+    source = Array.from(definitions.values()).join("\n");
+  }
   const statements = split(tokenize(source));
   if (!statements.some(({ id }) => id === "root")) return source;
   const reachable = new Set(["root"]);
@@ -65,4 +100,19 @@ export function mergeProgram(base: string, patch: string): string {
   }
   return statements.filter(({ id }) => reachable.has(id))
     .map(({ start, end }) => source.slice(start, end).replace(/\s+$/, "")).join("\n");
+}
+
+const [openParen, nullLiteral, closeParen] = tokenize("(null)");
+
+export function explicitlyDeletes(patch: string, entry: string): boolean {
+  const statement = split(tokenize(mergeStatements("", committedSource(patch)))).reverse().find(({ id }) => id === entry);
+  if (!statement) return false;
+  const { tokens } = statement;
+  let first = 0;
+  let last = tokens.length - 1;
+  while (first < last && tokens[first].t === openParen.t && tokens[last].t === closeParen.t) {
+    first++;
+    last--;
+  }
+  return first === last && tokens[first]?.t === nullLiteral.t;
 }

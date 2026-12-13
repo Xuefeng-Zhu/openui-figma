@@ -167,3 +167,17 @@ test.each([
     server.closeAllConnections();
   }
 });
+
+test("a burst that finishes before the batching timer still publishes a preview", async () => {
+  const sent: PanelMessage[] = [];
+  async function* tokens() {
+    yield 'root = TextContent("f';
+    yield 'ast")';
+  }
+  await streamProgram(1, "light", tokens(), new AbortController(), message => sent.push(message));
+  expect(sent).toMatchObject([
+    { type: "stream-start" },
+    { type: "stream-preview", root: { props: { text: "fast" } } },
+    { type: "stream-end", outcome: "complete" },
+  ]);
+});

@@ -11,7 +11,8 @@ import type { Activation } from "./renderer/view";
 type Edit = (value: FieldValue) => void;
 type Field = ReturnType<typeof resolveStateField>;
 
-const groups = new Map<string, { key: string; label: string; multiple?: boolean }>(Object.entries({
+type ChoiceGroup = { key: string; label: string; multiple?: boolean };
+const groups = new Map<string, ChoiceGroup>(Object.entries({
   Select: { key: "value", label: "label" },
   RadioGroup: { key: "value", label: "label" },
   CheckBoxGroup: { key: "name", label: "label", multiple: true },
@@ -19,6 +20,23 @@ const groups = new Map<string, { key: string; label: string; multiple?: boolean 
   Chips: { key: "value", label: "label", multiple: true },
   OptionCards: { key: "value", label: "title", multiple: true },
 }));
+
+// Resolve defaults on each read, including after an earlier Set or Reset in
+// the same action plan. Explicit false checkboxes override defaultChecked.
+function controlValue(type: string, props: ElementNode["props"], value: unknown) {
+  const current = value ?? props.defaultValue;
+  if (type === "CheckBoxGroup" || type === "SwitchGroup") {
+    const values = record(current);
+    const checks: Record<string, boolean> = Object.create(null);
+    for (const item of elements(props.items)) {
+      const key = text(item.props.name);
+      checks[key] = typeof values[key] === "boolean" ? values[key] : item.props.defaultChecked === true;
+    }
+    return checks;
+  }
+  if (type === "Slider" && Array.isArray(current)) return sliderValues(current, number(props.min));
+  return current;
+}
 
 export function prepareInteractions(root: ElementNode, view: RendererView, showFieldErrors: Set<string>, drafts: Map<string, TableDraft>) {
   const actions = new Map<ElementNode, Activation>();
@@ -141,7 +159,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
           stateField.setValue(next);
         },
       };
-      props.value = field.value ?? raw.defaultValue;
+      props.value = controlValue(typeName, props, field.value);
       const firstField = fields.length;
       function register(panel: PanelField, edit: Edit) {
         fields.push(panel);
@@ -149,40 +167,7 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
       }
       const group = groups.get(typeName);
       if (group) {
-        const items = elements(props.items);
-        const options: { key: string; label: string; item: ElementNode }[] = [];
-        for (const item of items) {
-          const key = item.props[group.key];
-          if (item.props.disabled !== true && typeof key === "string") {
-            options.push({ key, label: text(item.props[group.label], key), item });
-          }
-        }
-        const isList = typeName === "Chips" || typeName === "OptionCards";
-        if (!group.multiple || (isList && raw.type !== "multiple")) {
-          register({ id: path, label, type: "select", value: text(props.value),
-            options: options.map(({ key, label }) => ({ value: key, label })) },
-          (next) => { if (options.some(({ key }) => key === next)) field.setValue(next); });
-          for (const { key, item } of options) actions.set(item, () => field.setValue(key));
-        } else {
-          const current = record(props.value);
-          const selected = list(props.value);
-          const checks: Record<string, boolean> = Object.create(null);
-          for (const item of items) {
-            const key = text(item.props[group.key]);
-            checks[key] = typeof current[key] === "boolean" ? current[key] : item.props.defaultChecked === true;
-          }
-          props.value = isList ? selected : checks;
-          for (const { key, label: itemLabel, item } of options) {
-            const checked = isList ? selected.includes(key) : checks[key] === true;
-            const change = (next: FieldValue) => {
-              if (typeof next !== "boolean") return;
-              field.setValue(isList ? (next ? [...new Set([...selected, key])] : selected.filter((id) => id !== key))
-                : { ...checks, [key]: next });
-            };
-            register({ id: `${path}/${key}`, label: `${label} · ${itemLabel}`, type: "checkbox", value: checked }, change);
-            actions.set(item, () => change(!checked));
-          }
-        }
+        choiceFields(group, node, path, label, field, actions, register);
       } else {
         inputFields(typeName, raw, path, label, props.value, field, register);
       }
@@ -191,7 +176,8 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
       const binding = raw.value;
       entries.set(name, () => ({
         componentType: typeName.toLowerCase(),
-        value: isReactiveAssign(binding) ? view.store.get(binding.target) : (view.getFieldValue(form, name) ?? props.value ?? null),
+        value: controlValue(typeName, props, isReactiveAssign(binding)
+          ? view.store.get(binding.target) : view.getFieldValue(form, name) ?? field.value) ?? null,
       }));
       const error = fieldError(props.value, parseStructuredRules(props.rules));
       if (error) {
@@ -210,6 +196,40 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
   }
 
   return { root: visit(root, "root") as ElementNode, actions, fields, edits, fieldErrors, dismissals, tables, payload };
+}
+
+function choiceFields(
+  group: ChoiceGroup, { typeName, props }: ElementNode, path: string, label: string, field: Field,
+  actions: Map<ElementNode, Activation>, register: (panel: PanelField, edit: Edit) => void,
+) {
+  const items = elements(props.items);
+  const options: { key: string; label: string; item: ElementNode }[] = [];
+  for (const item of items) {
+    const key = item.props[group.key];
+    if (item.props.disabled !== true && typeof key === "string") {
+      options.push({ key, label: text(item.props[group.label], key), item });
+    }
+  }
+  const isList = typeName === "Chips" || typeName === "OptionCards";
+  if (!group.multiple || (isList && props.type !== "multiple")) {
+    register({ id: path, label, type: "select", value: text(props.value),
+      options: options.map(({ key, label }) => ({ value: key, label })) },
+    (next) => { if (options.some(({ key }) => key === next)) field.setValue(next); });
+    for (const { key, item } of options) actions.set(item, () => field.setValue(key));
+  } else {
+    const selected = list(props.value);
+    const checks = record(props.value);
+    for (const { key, label: itemLabel, item } of options) {
+      const checked = isList ? selected.includes(key) : checks[key] === true;
+      const change = (next: FieldValue) => {
+        if (typeof next !== "boolean") return;
+        field.setValue(isList ? (next ? [...new Set([...selected, key])] : selected.filter((id) => id !== key))
+          : { ...checks, [key]: next });
+      };
+      register({ id: `${path}/${key}`, label: `${label} · ${itemLabel}`, type: "checkbox", value: checked }, change);
+      actions.set(item, () => change(!checked));
+    }
+  }
 }
 
 function inputFields(

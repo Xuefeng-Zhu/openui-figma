@@ -56,7 +56,7 @@ export async function streamProgram(
     clearTimeout(timer);
   }
   const { content: source } = parseMessage(raw, { streaming: !!failure || controller.signal.aborted });
-  if (!failure) flush(source, false);
+  if (!failure && !controller.signal.aborted) flush(source, !parsed);
   const outcome = failure ? "failed" : controller.signal.aborted ? "cancelled" : "complete";
   send({ type: "stream-end", id, source, outcome });
   return { source, error: failure };

@@ -31,8 +31,9 @@ Acquisition dashboard** to stream a sample without an API key.
   table grids, vector/shape charts, image fills), light and dark themes, theme token overrides.
   Line and area charts use monotone cubic paths for natural curves with three or more consecutive points.
   Mixed child arrays render strings, numbers and booleans as editable text, including nested arrays.
-- Streaming: previews omit unresolved references (spec §4.5), the final tree equals a batch parse, and
-  layers keep their identity as chunks arrive (keyed by slot, statement id and occurrence).
+- Streaming: previews omit unresolved references (spec §4.5). Layers keep their identity as chunks
+  arrive, keyed by slot, statement ID and occurrence. Tests compare completed previews with batch
+  parsing for split strings, multiline conditionals and unfinished redefinitions.
   A replacement preview builds beside the committed canvas. Failed or cancelled streams discard
   the preview and keep the partial source in the panel.
   Tabs show the first panel during streaming and retain all panels for later selection.

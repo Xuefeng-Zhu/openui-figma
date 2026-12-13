@@ -2,7 +2,7 @@ import {
   createParser, createStore, createStreamingParser, enrichErrors, evaluate, evaluateRoot,
   type EvaluationContext, type OpenUIError, type ParseResult,
 } from "@openuidev/lang-core";
-import { normalizeEntry } from "./expressions";
+import { normalizeProgram } from "./expressions";
 import { joinBranches } from "./program-source";
 import { defaultLibrarySpec } from "./default-library";
 import { libraryFromDescription, type FunctionImplementations, type LibraryDescription } from "./library";
@@ -42,10 +42,11 @@ function evaluateSnapshot(result: ParseResult, library: PreviewLibrary, errors?:
     functions,
   };
 
-  return evaluateRoot(normalizeEntry(result, library.components), { ctx, library, store, errors });
+  return evaluateRoot(result, { ctx, library, store, errors });
 }
 
-function snapshot(result: ParseResult, library: PreviewLibrary, streaming = false) {
+function snapshot(parsed: ParseResult, library: PreviewLibrary, source: string, streaming = false) {
+  const result = normalizeProgram(parsed, library.components, source);
   // Lang Core reports enum failures as type mismatches, including for a closed statement in a live stream.
   // An unresolved reference is materialized as null until its statement arrives.
   const diagnostics = streaming
@@ -61,7 +62,8 @@ function snapshot(result: ParseResult, library: PreviewLibrary, streaming = fals
 export function evaluateProgram(source: string, spec?: LibraryDescription, functions?: FunctionImplementations) {
   const library = spec ? libraryFromDescription(spec, false, functions) : defaultLibrary;
   const parser = spec ? createParser(library.toJSONSchema(), library.root) : parse;
-  return snapshot(parser.parse(joinBranches(source)), library);
+  const program = joinBranches(source);
+  return snapshot(parser.parse(program), library, program);
 }
 
 export function createProgramStream(spec?: LibraryDescription, functions?: FunctionImplementations) {
@@ -71,10 +73,12 @@ export function createProgramStream(spec?: LibraryDescription, functions?: Funct
   return {
     push(chunk: string) {
       source += chunk;
-      return snapshot(parser.set(joinBranches(source)), library, true);
+      const program = joinBranches(source);
+      return snapshot(parser.set(program), library, program, true);
     },
     end() {
-      return snapshot(createParser(library.toJSONSchema(), library.root).parse(joinBranches(source)), library);
+      const program = joinBranches(source);
+      return snapshot(createParser(library.toJSONSchema(), library.root).parse(program), library, program);
     },
   };
 }

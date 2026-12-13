@@ -258,6 +258,7 @@ async function applyPatch(page: NativePage, session: number, source: string, id?
     report("The patch contains no changes to apply.", false, id);
     return;
   }
+  surface.view = result.view;
   if (page.id === host.currentPage.id) {
     publishState();
     post({ type: "program-source", source: program.source });
@@ -341,7 +342,10 @@ async function paintPreview(message: PreviewMessage) {
   const active = stream;
   const { page, theme } = active;
   active.diagnostics = [...(message.diagnostics ?? [])];
-  if (message.root) {
+  if (!message.root) {
+    await discardPreview(active);
+    active.preview = undefined;
+  } else {
     const preview = active.preview ??= new FigmaRenderer(api, page, pluginLibrary, images);
     const first = !preview.canvas;
     try {
@@ -461,11 +465,11 @@ host.ui.onmessage = (message: unknown) => {
       }
       case "stream-start":
         if (stream) {
-          pages.get(stream.page.id)?.program?.setPolling(true);
+          if (stream.page.id !== host.currentPage.id) pages.get(stream.page.id)?.program?.setToolsEnabled(true);
           await discardPreview(stream);
         }
         stream = { id: message.id, page: host.currentPage, theme: message.theme, patchSession: message.patchSession, diagnostics: [] };
-        pages.get(stream.page.id)?.program?.setPolling(false);
+        pages.get(stream.page.id)?.program?.setToolsEnabled(false);
         publishState();
         break;
       case "stream-end": {
@@ -489,7 +493,7 @@ host.ui.onmessage = (message: unknown) => {
           report(error instanceof Error ? error.message : "The plugin could not finish the request.", true, message.id);
         } finally {
           try {
-            pages.get(page.id)?.program?.setPolling(true);
+            pages.get(page.id)?.program?.setToolsEnabled(true);
             await discardPreview(active);
           } finally {
             post({ type: "stream-finished", id: message.id });

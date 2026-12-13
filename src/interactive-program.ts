@@ -1,46 +1,18 @@
-import { ACTION_STEPS, evaluateRoot, mergeStatements, split, tokenize, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
+import { ACTION_STEPS, evaluateRoot, mergeStatements, parseMessage, walkAST, type ActionEvent, type OpenUIError, type ParseResult } from "@openuidev/lang-core";
 import { createRendererRuntime, type RendererView } from "@openuidev/lang-core/runtime";
 import type { TableDraft } from "./editable-table";
-import { normalizeEntry } from "./expressions";
+import { normalizeProgram } from "./expressions";
 import { FigmaLibrary } from "./figma-library";
-import { committedSource, joinBranches, mergeProgram } from "./program-source";
+import { committedSource, explicitlyDeletes, mergeProgram } from "./program-source";
 import { prepareInteractions } from "./interactions";
 import { evaluateProgram } from "./language";
-import type { FieldValue, ToolActivity } from "./protocol";
+import { ProgramTools, toolActivity } from "./program-tools";
+import type { FieldValue } from "./protocol";
 
-function toolActivity(result: ParseResult | null, view: RendererView): ToolActivity[] {
-  const manager = view.queryManager;
-  const snapshot = manager.getSnapshot();
-  const errors = new Map(snapshot.__openui_errors.map((error) => [error.statementId, error.message]));
-  const activity: ToolActivity[] = [];
-  for (const { statementId: id } of result?.queryStatements ?? []) {
-    const error = errors.get(id);
-    if (snapshot.__openui_loading.includes(id)) activity.push({ id, kind: "Query", status: "loading" });
-    else if (error) activity.push({ id, kind: "Query", status: "error", error });
-  }
-  for (const { statementId: id } of result?.mutationStatements ?? []) {
-    const status = manager.getMutationResult(id)?.status;
-    if (status && status !== "idle") activity.push({ id, kind: "Mutation", status, error: status === "error" ? errors.get(id) : undefined });
-  }
-  return activity;
-}
-
-type PatchResult = { status: "unchanged" | "applied" } | { status: "rejected"; errors: OpenUIError[] };
-
-const [openParen, nullLiteral, closeParen] = tokenize("(null)");
-
-function explicitlyDeletes(patch: string, entry: string): boolean {
-  const statement = split(tokenize(mergeStatements("", joinBranches(patch)))).reverse().find(({ id }) => id === entry);
-  if (!statement) return false;
-  const { tokens } = statement;
-  let first = 0;
-  let last = tokens.length - 1;
-  while (first < last && tokens[first].t === openParen.t && tokens[last].t === closeParen.t) {
-    first++;
-    last--;
-  }
-  return first === last && tokens[first]?.t === nullLiteral.t;
-}
+type PatchResult =
+  | { status: "unchanged" }
+  | { status: "applied"; view: ReturnType<InteractiveProgram["render"]> }
+  | { status: "rejected"; errors: OpenUIError[] };
 
 function canRenderAfterQuery(expression: ParseResult["rootExpression"]): boolean {
   let readsQuery = false;
@@ -55,25 +27,28 @@ function canRenderAfterQuery(expression: ParseResult["rootExpression"]): boolean
 export class InteractiveProgram {
   private readonly runtime;
   private program: string;
-  private entry?: { parsed: ParseResult; normalized: ReturnType<typeof normalizeEntry> };
+  private parsed?: ParseResult;
+  private corrected?: { tree: object; root: ParseResult["root"]; errors: OpenUIError[] };
+  private readonly tools = new ProgramTools();
   private currentView?: RendererView;
   private mounted = false;
   private unsubscribe?: () => void;
   private errors: OpenUIError[] = [];
-  private readonly showFieldErrors = new Set<string>();
+  private showFieldErrors = new Set<string>();
   private payload?: ReturnType<typeof prepareInteractions>["payload"];
   private edits: ReturnType<typeof prepareInteractions>["edits"] = new Map();
   private readonly dismissals = new Map<string, { timer: ReturnType<typeof setTimeout>; dismiss: () => void }>();
-  private readonly tableDrafts = new Map<string, TableDraft>();
+  private tableDrafts = new Map<string, TableDraft>();
 
   constructor(
     readonly id: number, private currentSource: string, onAction: (event: ActionEvent, source: string) => void,
     private readonly library = new FigmaLibrary(),
   ) {
-    this.program = committedSource(currentSource);
+    this.currentSource = parseMessage(currentSource).content;
+    this.program = committedSource(this.currentSource);
     this.runtime = createRendererRuntime({
       library: library.toRuntimeLibrary(),
-      toolProvider: () => library.getToolProvider(),
+      toolProvider: () => this.tools.provider(library.getToolProvider()),
       callbacks: () => ({
         onAction: (event) => {
           if (this.mounted && this.payload) onAction({ ...event, formState: this.payload(event.formName) }, this.source);
@@ -89,30 +64,51 @@ export class InteractiveProgram {
 
   async applyPatch(patch: string, paint: (view: ReturnType<InteractiveProgram["render"]>) => Promise<void>): Promise<PatchResult> {
     const base = mergeStatements("", this.program);
-    const merged = mergeProgram(base, patch);
+    const changes = parseMessage(patch).content;
+    const merged = mergeProgram(base, changes);
     if (merged === base) return { status: "unchanged" };
     const { root, result, errors } = evaluateProgram(merged, this.library.toSpec(), this.library.getFunctionImplementations());
     // The merger also interprets some malformed expressions as null. Require an explicit deletion
     // before accepting an empty view in place of the committed entry.
     const missingEntry = !merged || (errors.length === 1 && errors[0].code === "no-root" && !errors[0].statementId);
     const entry = this.runtime.getParseResult()?.root?.statementId ?? "root";
-    const deleted = missingEntry && explicitlyDeletes(patch, entry);
-    if (!root && !deleted && !canRenderAfterQuery(result.rootExpression)) {
-      // A dynamic root may depend on live edits that the defaults-only preview cannot see.
-      if (!result.rootExpression || !this.runtime.render(merged, false).tree.root) {
-        if (result.rootExpression) this.runtime.render(this.program, false);
-        return { status: "rejected", errors };
-      }
+    const deleted = missingEntry && explicitlyDeletes(changes, entry);
+    const live = this.currentView!;
+    // Paint against a read-through view. Committing even once before native
+    // writes succeed would persist new keys and start tools for a failed edit.
+    const get = (key: string) => live.store.get(key) === undefined ? result.stateDeclarations[key] : live.store.get(key);
+    const staged: RendererView = {
+      ...live,
+      store: { ...live.store, get },
+      evaluationContext: { ...live.evaluationContext, getState: get },
+    };
+    const candidate = evaluateRoot(result, {
+      ctx: staged.evaluationContext, library: this.library.toRuntimeLibrary(), store: staged.store,
+    });
+    const waitingForRoot = !candidate && canRenderAfterQuery(result.rootExpression);
+    if (!candidate && !root && !deleted && !waitingForRoot) return { status: "rejected", errors };
+
+    const shown = new Set(this.showFieldErrors);
+    const drafts = new Map<string, TableDraft>();
+    for (const [id, draft] of this.tableDrafts) drafts.set(id, { ...draft, changes: new Map(draft.changes) });
+    const display = candidate && prepareInteractions(candidate, staged, shown, drafts);
+    const tools = toolActivity(result, live);
+    for (const { statementId: id } of result.queryStatements) {
+      if (!live.queryManager.getCall?.(id)) tools.push({ id, kind: "Query", status: "loading" });
     }
-    try {
-      await paint(this.render(merged));
-    } catch (error) {
-      this.render();
-      throw error;
-    }
+    const frame = {
+      waitingForRoot, tools, errors: [] as OpenUIError[], state: live.store.getSnapshot(),
+      root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [],
+      fieldErrors: display?.fieldErrors, tables: display?.tables,
+    };
+    await paint(frame);
+    this.showFieldErrors = shown;
+    this.tableDrafts = drafts;
     this.currentSource = merged;
     this.program = committedSource(merged);
-    return { status: "applied" };
+    const committed = this.render();
+    committed.errors = [...committed.errors, ...frame.errors];
+    return { status: "applied", view: committed };
   }
 
   mount(onChange: () => void) {
@@ -123,6 +119,7 @@ export class InteractiveProgram {
 
   dispose() {
     this.mounted = false;
+    this.tools.dispose();
     this.updateDismissals();
     this.unsubscribe?.();
     this.runtime.unmount();
@@ -150,27 +147,45 @@ export class InteractiveProgram {
     }
   }
 
-  render(source = this.source) {
-    const program = source === this.source ? this.program : committedSource(source);
-    const { view: initial } = this.runtime.render(program, false);
-    // Only field records are wrapped. A $variable can be an arbitrary object.
-    const { store, evaluationContext } = initial;
-    if (evaluationContext !== this.currentView?.evaluationContext) {
-      const read = evaluationContext.getState;
-      evaluationContext.getState = (key) => key.startsWith("$") ? store.get(key) : read(key);
-    }
-    this.runtime.commit();
-    const { tree, view } = this.runtime.render(program, false);
-    this.runtime.commit();
+  render() {
+    const program = this.program;
+    const initial = this.runtime.render(program, false);
+    const { view } = initial;
+    if (view.evaluationContext !== this.currentView?.evaluationContext) this.tools.configureContext(view);
     this.currentView = view;
     const parsed = this.runtime.getParseResult();
     const library = this.library.toRuntimeLibrary();
-    if (parsed && parsed !== this.entry?.parsed) {
-      this.entry = { parsed, normalized: normalizeEntry(parsed, library.components) };
+    let changed = false;
+    if (parsed && parsed !== this.parsed) {
+      const normalized = normalizeProgram(parsed, library.components, program);
+      // Core has already evaluated this first tree. Subsequent evaluations,
+      // Run and Reset all read the same frame, including its declarations.
+      changed = normalized.root !== parsed.root || normalized.rootExpression !== parsed.rootExpression;
+      Object.assign(parsed, normalized);
+      this.parsed = parsed;
+      this.corrected = undefined;
     }
-    const root = parsed && this.entry && this.entry.normalized !== parsed
-      ? evaluateRoot(this.entry.normalized, { ctx: view.evaluationContext, library, store })
-      : tree.root;
+    const { store, queryManager } = view;
+    const before = store.getSnapshot();
+    const queries = queryManager.getSnapshot();
+    this.runtime.commit();
+    // Re-evaluate only when initialization changed the inputs of this frame.
+    let { tree } = initial;
+    if (before !== store.getSnapshot() || queries !== queryManager.getSnapshot()) {
+      tree = this.runtime.render(program, false).tree;
+      this.runtime.commit();
+    }
+    this.tools.rememberResults(view, parsed);
+    if (this.corrected?.tree !== tree) this.corrected = undefined;
+    if (parsed && changed && tree === initial.tree) {
+      const errors: OpenUIError[] = [];
+      const root = evaluateRoot(parsed, { ctx: view.evaluationContext, library, store, errors });
+      this.corrected = { tree, root, errors };
+    }
+    const root = this.corrected ? this.corrected.root : tree.root;
+    const diagnostics = this.corrected
+      ? [...this.errors.filter(error => error.source !== "runtime"), ...this.corrected.errors]
+      : this.errors;
     const display = root && prepareInteractions(root, view, this.showFieldErrors, this.tableDrafts);
     this.updateDismissals(display ? display.dismissals : undefined);
     this.payload = display?.payload;
@@ -178,8 +193,8 @@ export class InteractiveProgram {
     const tools = toolActivity(parsed, view);
     const waitingForRoot = !root && canRenderAfterQuery(parsed?.rootExpression) && tools.some(({ kind }) => kind === "Query");
     const errors = waitingForRoot
-      ? this.errors.filter(({ source, code }) => source !== "runtime" || code !== "no-root")
-      : this.errors;
+      ? diagnostics.filter(({ source, code }) => source !== "runtime" || code !== "no-root")
+      : diagnostics;
     return {
       waitingForRoot,
       root: display?.root ?? null, actions: display?.actions, fields: display?.fields ?? [], fieldErrors: display?.fieldErrors,
@@ -187,15 +202,8 @@ export class InteractiveProgram {
     };
   }
 
-  setPolling(enabled: boolean) {
-    const view = this.currentView;
-    const queries = this.runtime.getParseResult()?.queryStatements;
-    if (!view || !queries?.some((query) => query.refreshAST)) return;
-    // Changing only the interval preserves the manager, cache and pending reads.
-    view.queryManager.evaluateStatements(
-      enabled ? queries : queries.map((query) => ({ ...query, refreshAST: null })),
-      view.evaluationContext,
-    );
+  setToolsEnabled(enabled: boolean) {
+    this.tools.setEnabled(enabled, this.currentView, this.runtime.getParseResult());
   }
 
   retryTool(id: string) {

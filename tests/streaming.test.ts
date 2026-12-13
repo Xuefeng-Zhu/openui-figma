@@ -186,3 +186,18 @@ test("computed arrays omit unresolved refs and component members stay private", 
   expect(stream.push('b = TextContent("B")').root?.props.text).toBe("count=2 member=");
   expect(stream.end().root?.props.text).toBe("count=2 member=");
 });
+
+test.each(["#", "//"])("a %s comment after a ternary colon preserves the next branch", marker => {
+  const source = `root = false ? TextContent("yes") : ${marker} else
+  TextContent("https://example.org/#no")`;
+  const stream = createProgramStream();
+  stream.push(source.slice(0, source.indexOf("\n")));
+  expect(stream.push(source.slice(source.indexOf("\n"))).root?.props.text).toBe("https://example.org/#no");
+  expect(stream.end()).toEqual(evaluateProgram(source));
+});
+
+test("component members remain opaque after indexing, plucking and conditional selection", () => {
+  const { root } = evaluateProgram(`a = TextContent("private")
+root = TextContent("[" + [a][0].typeName + "/" + [a,null].typeName + "/" + (true ? a : null).props + "]")`);
+  expect(root?.props.text).toBe("[/,/]");
+});
