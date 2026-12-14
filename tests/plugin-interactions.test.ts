@@ -498,6 +498,37 @@ test("renders at the selection bounds and renders on a new page without affectin
   expect(firstPage.children).toEqual([anchor, positioned]);
 });
 
+test.each(["paste", "stream"])("%s after reopening avoids previous canvases and preserves edits", async (mode) => {
+  const { figma, send } = await plugin();
+  const previous = figma.createFrame();
+  previous.setPluginData("openuiCanvas", "1");
+  previous.name = "User-edited dashboard";
+  previous.x = 100;
+  previous.y = -40;
+  previous.resize(804, 702);
+  const older = figma.createFrame();
+  older.setPluginData("openuiCanvas", "1");
+  const page = figma.currentPage;
+  const original = serialize(page.children);
+  const source = 'root = TextContent("Ready")';
+  await send({ type: "render", source: "invalid", theme: "light" });
+  expect(serialize(page.children)).toBe(original);
+  if (mode === "stream") {
+    await send({ type: "stream-start", id: 1, theme: "light" });
+    await send({ type: "stream-preview", id: 1, root: createProgramStream().push(source).root });
+    expect(page.children[2]).toMatchObject({ x: 936, y: -40 });
+    await send({ type: "stream-end", id: 1, outcome: "complete", source });
+  } else {
+    await send({ type: "render", source, theme: "light" });
+  }
+  const current = page.children[2];
+  expect(current).toMatchObject({ x: 936, y: -40 });
+  await send({ type: "render", source, theme: "dark" });
+  expect(page.children).toEqual([previous, older, current]);
+  expect(serialize(page.children.slice(0, 2))).toBe(original);
+  expect(serialize([current])).toContain("Ready");
+});
+
 test("detach removes plugin data and actions recursively while retaining native layers", async () => {
   const { figma, send, select, canvas, state, events } = await plugin();
   const source = [

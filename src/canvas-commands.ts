@@ -20,6 +20,19 @@ export function findCanvas(page: PageNode, currentId?: string): FrameNode | unde
   return canvases.find((canvas) => canvas.id === currentId) ?? canvases[canvases.length - 1];
 }
 
+// Previous sessions may contain hand-edited work. Leave it in place and start
+// to the right of all managed frames, regardless of their layer order.
+export function nextCanvasOrigin(page: PageNode): { x: number; y: number } | undefined {
+  let origin: { x: number; y: number } | undefined;
+  for (const node of page.children) {
+    if (!isCanvas(node)) continue;
+    const bounds = node.absoluteBoundingBox ?? node;
+    const x = bounds.x + bounds.width + 32;
+    if (!origin || x > origin.x) origin = { x, y: bounds.y };
+  }
+  return origin;
+}
+
 export function selectionOrigin(selection: readonly SceneNode[]): { x: number; y: number } | undefined {
   let origin: { x: number; y: number } | undefined;
   for (const node of selection) {

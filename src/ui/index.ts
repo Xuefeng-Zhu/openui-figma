@@ -214,9 +214,12 @@ atSelection.addEventListener("click", () => render("selection"));
 clear.addEventListener("click", () => canvasCommand("clear"));
 detach.addEventListener("click", () => canvasCommand("detach"));
 
+// Desktop relays plugin replies through a different window. Bind them to this
+// panel instance without depending on the relay's WindowProxy or origin.
+const channel = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
 window.addEventListener("message", (event) => {
-  if (event.source !== parent) return;
-  const message = event.data?.pluginMessage as PluginMessage | undefined;
+  const message = event.data?.pluginMessage as (PluginMessage & { channel: string }) | undefined;
+  if (message?.channel !== channel) return;
   if (message?.type === "load-image") {
     void loadImage(message.source).then((bytes) => send({ type: "image-result", source: message.source, bytes }));
   } else if (message?.type === "library") {
@@ -266,4 +269,4 @@ window.addEventListener("message", (event) => {
 });
 
 fillSettings(defaultSettings);
-send({ type: "get-settings" });
+send({ type: "get-settings", channel });

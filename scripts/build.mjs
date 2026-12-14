@@ -13,12 +13,17 @@ const { metafile } = await build({
   platform: "browser",
   format: "iife",
   target: "es2017",
+  // Figma scans the entire sandbox source for dynamic imports, even in comments.
+  minifyWhitespace: true,
   metafile: true,
   define: { "process.env.NODE_ENV": '"production"' },
 });
 
 const imports = Object.values(metafile.outputs).flatMap((file) => file.imports);
 if (imports.length) throw new Error(`The Figma sandbox bundle has external imports: ${JSON.stringify(imports)}`);
+if (/\bimport\s*\(/.test(await readFile(resolve(output, "code.js"), "utf8"))) {
+  throw new Error("The Figma sandbox rejects dynamic import syntax, including in comments and strings.");
+}
 const { outputFiles } = await build({
   absWorkingDir: root,
   entryPoints: ["src/ui/index.ts"],

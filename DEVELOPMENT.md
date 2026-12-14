@@ -52,15 +52,20 @@ of a forward reference before, during, and after its definition arrives.
    Acquisition dashboard**, enter a chat prompt, or paste OpenUI Lang source.
 
 Each completed render in the same plugin session updates the retained canvas on the
-current page. The canvas commands can also use the current source to render on a new
+current page. After a restart, the first ordinary render starts 32 px to the right
+of the rightmost OpenUI canvas so previous manual edits remain intact.
+The canvas commands can also use the current source to render on a new
 OpenUI page or at the top-left of the selection. **Clear canvas** removes the
 managed frame, and **Detach** strips this plugin’s data recursively so the
 native layers can be edited independently. Clear and Detach also recognize
 canvases left by previous plugin sessions.
 
-The bundled entry point and iframe pass against the mock API. The development
-manifest uses a local ID. Figma desktop import and visual review remain for
-Phase 3.
+Figma Desktop checks the raw sandbox bundle for dynamic imports, even inside
+comments. The build removes ordinary comments and checks the emitted code.
+The iframe sends a fresh random channel ID with its initial settings request.
+The sandbox echoes that ID on replies because Desktop can relay them from a
+window other than the immediate parent. Only replies for the current panel
+are processed. The channel ID is never stored with endpoint settings.
 
 ## Phase 2
 

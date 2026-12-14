@@ -1,5 +1,5 @@
 import { BuiltinActionType, type ActionEvent, type OpenUIError } from "@openuidev/lang-core";
-import { canvasKey, findCanvas, selectionOrigin, stripPluginData } from "./canvas-commands";
+import { canvasKey, findCanvas, nextCanvasOrigin, selectionOrigin, stripPluginData } from "./canvas-commands";
 import type { FigmaAPI, NativePage } from "./figma-api";
 import { InteractiveProgram } from "./interactive-program";
 import { librarySetupError, pluginLibrary } from "./plugin-config";
@@ -24,7 +24,7 @@ const pages = new Map<string, Surface>();
 const settingsKey = "openui.endpoint.v1";
 interface Stream {
   id: number;
-  page: NativePage;
+  page: PageNode;
   theme: Theme;
   patchSession?: number;
   preview?: FigmaRenderer;
@@ -43,9 +43,10 @@ let nextSession = 0;
 let selectionPage = host.currentPage.id;
 let lastAction: string | undefined;
 let lastDiagnostics: string | undefined;
+let panelChannel: string | undefined;
 
 function post(message: PluginMessage) {
-  host.ui.postMessage(message);
+  host.ui.postMessage(panelChannel ? { ...message, channel: panelChannel } : message);
 }
 
 function publishDiagnostics(errors: OpenUIError[]) {
@@ -164,10 +165,10 @@ interface RenderRequest {
   preview?: FigmaRenderer;
 }
 
-async function renderSource(page: NativePage, source: string, theme: Theme, request: RenderRequest = {}) {
+async function renderSource(page: PageNode, source: string, theme: Theme, request: RenderRequest = {}) {
   const { placement, id, preview } = request;
-  const origin = placement === "selection" ? selectionOrigin(host.currentPage.selection) : undefined;
-  if (placement === "selection" && !origin) {
+  const selection = placement === "selection" ? selectionOrigin(host.currentPage.selection) : undefined;
+  if (placement === "selection" && !selection) {
     report("Select a layer before rendering at the selection.", true);
     return;
   }
@@ -186,11 +187,12 @@ async function renderSource(page: NativePage, source: string, theme: Theme, requ
 
   const newPage = placement === "new-page";
   if (newPage) {
-    page = api.createPage();
+    page = host.createPage();
     page.name = "OpenUI";
   }
   surface = surfaceFor(page);
   const renderer = surface.program ? surface.renderer : preview ?? surface.renderer;
+  const origin = selection ?? (renderer.canvas ? undefined : nextCanvasOrigin(page));
   let canvas;
   try {
     const options = renderOptions(theme, program, view);
@@ -348,16 +350,16 @@ async function paintPreview(message: PreviewMessage) {
   } else {
     const preview = active.preview ??= new FigmaRenderer(api, page, pluginLibrary, images);
     const first = !preview.canvas;
+    const origin = first ? nextCanvasOrigin(page) : undefined;
     try {
       const canvas = await preview.render(message.root, {
         theme, streaming: true, onError: (error) => active.diagnostics.push(error),
       });
       if (canvas && first) {
         canvas.name = "OpenUI preview";
-        const committed = pages.get(page.id)?.renderer.canvas;
-        if (committed) {
-          canvas.x = committed.x + committed.width + 32;
-          canvas.y = committed.y;
+        if (origin) {
+          canvas.x = origin.x;
+          canvas.y = origin.y;
         }
         if (host.currentPage.id === page.id) api.viewport.scrollAndZoomIntoView([canvas]);
       }
@@ -389,6 +391,7 @@ function queuePreview(message: PreviewMessage): Promise<void> | undefined {
 
 host.ui.onmessage = (message: unknown) => {
   if (!isPanelMessage(message)) return;
+  if (message.type === "get-settings" && message.channel) panelChannel = message.channel;
   if (librarySetupError) {
     publishDiagnostics([]);
     report(librarySetupError, true, "id" in message ? message.id : undefined);

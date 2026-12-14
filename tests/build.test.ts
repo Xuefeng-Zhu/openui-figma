@@ -48,6 +48,8 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(manifest.networkAccess.allowedDomains).toContain("https://api.openai.com");
     expect(manifest.networkAccess.devAllowedDomains).toContain("http://localhost:11434");
     const code = readFileSync(join(output, basename(manifest.main)), "utf8");
+    // Desktop scans raw text, including comments, before running the sandbox.
+    expect(code).not.toMatch(/\bimport\s*\(/);
     const html = readFileSync(join(output, basename(manifest.ui)), "utf8");
     const source = /<textarea id="program"[^>]*>([\s\S]+?)<\/textarea>/.exec(html)?.[1];
     const script = /<script>([\s\S]+?)<\/script>/.exec(html)?.[1];
@@ -121,20 +123,21 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
       },
       parent,
       window,
-      URL, AbortController, TextDecoder, atob, setTimeout, clearTimeout, fetch: request,
+      crypto, URL, AbortController, TextDecoder, atob, setTimeout, clearTimeout, fetch: request,
     });
     if (!submit || !receive) throw new Error("The iframe didn't register both event handlers");
 
     submit({ preventDefault() {} });
     expect(fields.submit.disabled).toBe(true);
-    expect(requests[0]).toEqual({ type: "get-settings" });
+    expect(requests[0]).toEqual({ type: "get-settings", channel: expect.any(String) });
+    const { channel } = requests[0] as { channel: string };
     await ui.onmessage(requests[0]);
     expect(posted.at(-1)).toMatchObject({ type: "settings", saved: false });
     const settings = { baseUrl: "http://localhost:11434/v1", model: "local", apiKey: "example" };
     await ui.onmessage({ type: "save-settings", settings });
-    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: true });
+    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: true, channel });
     await ui.onmessage({ type: "get-settings" });
-    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: false });
+    expect(posted.at(-1)).toEqual({ type: "settings", settings, saved: false, channel });
     await ui.onmessage(requests.at(-1));
     expect(posted.at(-1)).toMatchObject({ type: "status", error: false });
     const [canvas] = figma.currentPage.children;
@@ -142,9 +145,28 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(serialize([canvas])).toContain("Project overview");
     expect(figma.viewport.lastZoom).toEqual([canvas]);
 
-    receive({ source: parent, data: { pluginMessage: posted.at(-1) } });
+    // Desktop relays responses with a source different from the iframe parent.
+    const responseStatus = posted.at(-1);
+    for (const other of [undefined, "previous-panel"]) {
+      receive({ source: parent, data: { pluginMessage: { ...responseStatus, channel: other } } });
+      expect(fields.submit.disabled).toBe(true);
+    }
+    receive({ source: null, data: { pluginMessage: responseStatus } });
     expect(fields.submit.disabled).toBe(false);
     expect(fields.status.textContent).toBe("Rendered on the current page.");
+
+    // A rejected paste must release the panel for the next replay.
+    const previous = serialize([canvas]);
+    fields.program.value = "invalid";
+    const start = posted.length;
+    submit({ preventDefault() {} });
+    expect(fields.generate.disabled).toBe(true);
+    await ui.onmessage(requests.at(-1));
+    for (const pluginMessage of posted.slice(start)) receive({ source: null, data: { pluginMessage } });
+    expect(fields.status.dataset?.error).toBe("true");
+    expect(fields.generate.disabled).toBe(false);
+    expect(fields.submit.disabled).toBe(false);
+    expect(serialize([canvas])).toBe(previous);
 
     await ui.onmessage({ type: "render", source: 'root = TextContent("Edited")', theme: "dark" });
     expect(figma.currentPage.children).toEqual([canvas]);
@@ -178,7 +200,7 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     const committedStack = canvas.children[0];
     if (committedStack?.type !== "FRAME") throw new Error("Expected a committed root frame");
     const committedChildren = [...committedStack.children];
-    expect(posted.at(-1)).toEqual({ type: "stream-finished", id: 2 });
+    expect(posted.at(-1)).toEqual({ type: "stream-finished", id: 2, channel });
 
     if (!startChat) throw new Error("The iframe didn't register the chat handler");
     fields.prompt.value = "Design a status screen";
@@ -187,10 +209,12 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     expect(requests.at(-1)).toMatchObject({ source: generated });
     expect(fields.program.value).toBe(generated);
     expect(fields.generate.disabled).toBe(true);
-    receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 1 } } });
+    receive({ source: null, data: { pluginMessage: { type: "stream-finished", id: 1, channel: "stale" } } });
+    expect(fields.generate.disabled).toBe(true);
+    receive({ source: null, data: { pluginMessage: { type: "stream-finished", id: 1, channel } } });
     expect(fields.generate.disabled).toBe(false);
     receive({ source: parent, data: { pluginMessage: {
-      type: "to-assistant", action: { source: generated, text: "Add detail", context: { section: "status" }, formName: "details" },
+      type: "to-assistant", channel, action: { source: generated, text: "Add detail", context: { section: "status" }, formName: "details" },
     } } });
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     const followUp = JSON.parse(String(request.mock.calls[1][1]?.body));
@@ -201,9 +225,9 @@ test("the manifest's built plugin renders a pasted program with only the Figma g
     ]);
     await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ type: "stream-end", id: 2, outcome: "complete" }));
 
-    receive({ source: parent, data: { pluginMessage: { type: "stream-finished", id: 2 } } });
+    receive({ source: null, data: { pluginMessage: { type: "stream-finished", id: 2, channel } } });
     const latestState = posted.filter((message) => message.type === "canvas-state").at(-1);
-    receive({ source: parent, data: { pluginMessage: latestState } });
+    receive({ source: {}, data: { pluginMessage: latestState } });
     expect(fields["generate-patch"].disabled).toBe(false);
     if (!startEdit) throw new Error("The iframe didn't register the edit handler");
     const delta = 'later = TextContent("Refined")';

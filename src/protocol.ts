@@ -46,7 +46,7 @@ export interface AssistantAction {
 export type RenderPlacement = "current" | "new-page" | "selection";
 
 export type PanelMessage =
-  | { type: "get-settings" }
+  | { type: "get-settings"; channel?: string }
   | { type: "image-result"; source: string; bytes: Uint8Array | null }
   | { type: "set-theme"; session: number; theme: Theme }
   | { type: "apply-patch"; session: number; source: string }
@@ -84,7 +84,7 @@ export function isPanelMessage(value: unknown): value is PanelMessage {
   const hasSession = "session" in value && typeof value.session === "number" && Number.isSafeInteger(value.session);
   const hasSource = "source" in value && typeof value.source === "string";
   switch (value.type) {
-    case "get-settings": return true;
+    case "get-settings": return !("channel" in value) || typeof value.channel === "string";
     case "image-result":
       return hasSource && "bytes" in value && (value.bytes === null ||
         (ArrayBuffer.isView(value.bytes) && Object.prototype.toString.call(value.bytes) === "[object Uint8Array]"));
