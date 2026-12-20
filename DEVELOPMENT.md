@@ -225,8 +225,9 @@ pass locally. The regression tests cover patch allocation recovery, clean
 validation after reset, assistant form names, deduplicated diagnostics,
 retained streamed text, and native layout and text properties. The suite
 includes the **59 Level 1 program fixtures**, the **12 Level 2 interaction
-fixtures**, plugin interaction tests driven through the sandbox message
-handlers, and all four offline replays. Vitest prints the current counts. Run it with
+fixtures**, plugin tests driven through the sandbox message handlers
+(`tests/plugin-*.test.ts`, grouped by forms, canvas, streaming, tools and
+patches around `tests/plugin-harness.ts`), and all four offline replays. Vitest prints the current counts. Run it with
 `npx vitest run --pool=forks --no-file-parallelism`. The GitHub Actions workflow
 uses the same flags with the pinned upstream checkout beside this repository.
 See [GAP_REVIEW.md](GAP_REVIEW.md) for fixed, official-shared and open
