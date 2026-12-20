@@ -218,3 +218,23 @@ test.each([
     expect(stream.end()).toEqual(batch);
   }
 });
+
+test("component members stay opaque through objects, member chains, selections and loop binders", () => {
+  const source = `a = TextContent("A")
+o = {c: a, n: 1}
+items = [{type: "element", label: "plain"}]
+root = TextContent("[" + o.c.typeName + "/" + @First([a]).typeName + "/" + @Last([a]).props + "/" +
+  @Each([a], "x", x.typeName) + "/" + @Each([a], "x", x.props.text) + "/" + o.n + "/" +
+  @Each(items, "x", x.label) + "/" + @Each([1, 2], "x", x + 1) + "]")`;
+  const expected = "[/////1/plain/2,3]";
+  expect(evaluateProgram(source).root?.props.text).toBe(expected);
+  const stream = createProgramStream();
+  stream.push(source);
+  expect(stream.end().root?.props.text).toBe(expected);
+});
+
+test("components selected from arrays and loops still render", () => {
+  const { root } = evaluateProgram(`a = TextContent("A")
+root = Stack([@First([a]), @Each([a], "x", x), {c: a}.c, [a][0]])`);
+  expect((root?.props.children as { typeName: string }[][]).flat().map(child => child.typeName)).toEqual(["TextContent", "TextContent", "TextContent", "TextContent"]);
+});

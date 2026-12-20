@@ -1,22 +1,98 @@
 import { evaluate, mergeStatements, parseExpression, split, tokenize, type ASTNode, type ParseResult } from "@openuidev/lang-core";
 
-// Only mask component values along the path being read. In particular, keep
-// array slots for plucks and do not alter a conditional's test.
-function opaque(node: ASTNode, components: object): ASTNode {
+type Step = { field?: string };
+type Path = readonly Step[];
+
+// Reads that already went through opaque(). Their receivers contain the
+// binder guard, which must not be guarded again.
+const guards = new WeakSet<object>();
+const mark = <T extends object>(node: T) => (guards.add(node), node);
+
+// Core substitutes a loop item as an object literal before evaluation, so a
+// binder can only be masked when the loop runs. Component items carry the
+// element marker and a type name.
+function guarded(read: ASTNode): ASTNode {
+  const field = (name: string): ASTNode => mark({ k: "Member", obj: read, field: name } as ASTNode);
+  return {
+    k: "Ternary",
+    cond: {
+      k: "BinOp", op: "&&",
+      left: { k: "BinOp", op: "==", left: field("type"), right: { k: "Str", v: "element" } },
+      right: { k: "BinOp", op: "!=", left: field("typeName"), right: { k: "Null" } },
+    },
+    then: { k: "Null" },
+    else: read,
+  } as ASTNode;
+}
+
+function rootedAt(node: ASTNode, binders: ReadonlyMap<string, string>): boolean {
+  while (node.k === "Member" || node.k === "Index") node = node.obj;
+  return node.k === "Ref" && binders.has(node.n);
+}
+
+// Arrays apply a member read to each item, except for length. An index read
+// selects one item, so the items see only the remaining steps.
+function itemPath(path: Path): Path | undefined {
+  if (!path.length || path[0].field === "length") return undefined;
+  return path[0].field === undefined ? path.slice(1) : path;
+}
+
+// Null every component value that a read along `path` would look inside.
+// Values that are only selected, not read, keep their component.
+function opaque(node: ASTNode, components: object, binders: ReadonlyMap<string, string>, path: Path): ASTNode {
+  if (!path.length) return node;
+  const self = (child: ASTNode, next: Path) => opaque(child, components, binders, next);
   switch (node.k) {
-    case "Comp":
-      return Object.prototype.hasOwnProperty.call(components, node.name) ? { k: "Null" } : node;
+    case "Comp": {
+      if (Object.prototype.hasOwnProperty.call(components, node.name)) return { k: "Null" };
+      const items = itemPath(path);
+      if (!items) return node;
+      if (node.name === "Each" && node.args.length >= 3) {
+        const binder = node.args[1];
+        const name = binder.k === "Str" ? binder.v : binder.k === "Ref" ? binder.n : undefined;
+        const inner = name ? new Map(binders).set(name, name) : binders;
+        const body = opaque(node.args[2], components, inner, items);
+        return body === node.args[2] ? node : { ...node, args: [node.args[0], node.args[1], body, ...node.args.slice(3)] };
+      }
+      // First and Last select an item. Filter and Sort keep an array.
+      const selects = node.name === "First" || node.name === "Last";
+      if (!selects && node.name !== "Filter" && node.name !== "Sort") return node;
+      const next = selects ? [{}, ...path] : path;
+      const [array, ...rest] = node.args;
+      const masked = array && self(array, next);
+      const mapped = node.mappedProps?.array;
+      const maskedMapped = mapped && self(mapped, next);
+      if (masked === array && maskedMapped === mapped) return node;
+      return {
+        ...node,
+        args: [masked, ...rest],
+        ...node.mappedProps ? { mappedProps: { ...node.mappedProps, array: maskedMapped } } : {},
+      } as ASTNode;
+    }
+    case "Ref":
+      return binders.has(node.n) ? guarded(node) : node;
     case "Arr": {
-      const els = node.els.map(item => opaque(item, components));
+      const items = itemPath(path);
+      if (!items) return node;
+      const els = node.els.map(item => self(item, items));
       return els.some((item, i) => item !== node.els[i]) ? { ...node, els } : node;
     }
+    case "Obj": {
+      const [{ field }, ...rest] = path;
+      const entries = node.entries.map(([key, value]) =>
+        [key, field === undefined || field === key ? self(value, rest) : value] as [string, ASTNode]);
+      return entries.some(([, value], i) => value !== node.entries[i][1]) ? { ...node, entries } : node;
+    }
+    case "Member":
     case "Index": {
-      const obj = opaque(node.obj, components);
-      return obj === node.obj ? node : { ...node, obj };
+      const step = node.k === "Member" ? { field: node.field } : {};
+      const obj = self(node.obj, [step, ...path]);
+      const read = obj === node.obj ? node : { ...node, obj };
+      return rootedAt(node, binders) ? guarded(mark(read)) : read;
     }
     case "Ternary": {
-      const yes = opaque(node.then, components);
-      const no = opaque(node.else, components);
+      const yes = self(node.then, path);
+      const no = self(node.else, path);
       return yes === node.then && no === node.else ? node : { ...node, then: yes, else: no };
     }
     default: return node;
@@ -50,9 +126,9 @@ function normalizer(components: object, definitions?: ReadonlyMap<string, ASTNod
       const els = items.filter(item => item?.k !== "Ph");
       return items === node.els && els.length === items.length ? node : { ...node, els };
     }
-    if ((node.k === "Member" || node.k === "Index") && node.obj) {
-      const obj = opaque(node.obj, components);
-      if (obj !== node.obj) return visit({ ...node, obj }, scope);
+    if ((node.k === "Member" || node.k === "Index") && node.obj && !guards.has(node)) {
+      const obj = opaque(node.obj, components, scope, [node.k === "Member" ? { field: node.field } : {}]);
+      if (obj !== node.obj) return visit(mark({ ...node, obj }), scope);
     }
     if (node.k === "Ref") {
       const local = scope.get(node.n);
