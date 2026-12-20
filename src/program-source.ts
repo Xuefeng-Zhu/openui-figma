@@ -4,6 +4,68 @@ const [question, colon, newline] = tokenize("?:\n");
 const opening = new Set(tokenize("([{").slice(0, 3).map(({ t }) => t));
 const closing = new Set(tokenize(")]}").slice(0, 3).map(({ t }) => t));
 
+// Port of lang-core 1.3.0 fence extraction, which the package does not
+// export. Core prepares a message by extracting fences before stripping
+// comments, so prose outside a fence never affects quoting or nesting here.
+const STATEMENT_START = /^\s*\$?[A-Za-z_]\w*\s*=(?!=)/;
+const FENCE_LINE = /^[ \t]*```[ \t]*([\w.+-]*)[ \t]*(.*?)[ \t]*\r?$/;
+
+function openerCode(tag: string, rest: string) {
+  if (STATEMENT_START.test(rest)) return rest;
+  if (tag && /^=(?!=)/.test(rest)) return tag + " " + rest;
+  return null;
+}
+
+function scanCode(line: string, state: { open: boolean; depth: number }) {
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (state.open) {
+      if (c === "\\") i++;
+      else if (c === '"') state.open = false;
+    } else if (c === '"') state.open = true;
+    else if (c === "(" || c === "[" || c === "{") state.depth++;
+    else if ((c === ")" || c === "]" || c === "}") && state.depth > 0) state.depth--;
+  }
+}
+
+function startsProgram(block: string) {
+  return STATEMENT_START.test(block.replace(/^(\s*(\/\/|#)[^\n]*\n)+/, ""));
+}
+
+export function extractProgram(input: string): string {
+  if (!input.includes("```")) return input;
+  const blocks: string[] = [];
+  const outside: string[] = [];
+  let body: string[] | null = null;
+  let script = false;
+  const scan = { open: false, depth: 0 };
+  for (const line of input.split("\n")) {
+    const fence = scan.open ? null : FENCE_LINE.exec(line);
+    if (!fence) {
+      if (script) continue;
+      (body ?? outside).push(line);
+      if (scan.open || scan.depth > 0 || body !== null || STATEMENT_START.test(line)) scanCode(line, scan);
+      continue;
+    }
+    scan.depth = 0;
+    const [, tag = "", rest = ""] = fence;
+    if (body !== null) {
+      if (!script) blocks.push(body.join("\n"));
+      body = null;
+      script = false;
+      continue;
+    }
+    if (rest.includes("```")) continue;
+    const code = openerCode(tag, rest);
+    script = tag.toLowerCase() === "openui-js";
+    body = code === null ? [] : [code];
+  }
+  if (body !== null && !script) blocks.push(body.join("\n"));
+  if (blocks.some(startsProgram)) return blocks.join("\n");
+  return outside.some((l) => STATEMENT_START.test(l)) || blocks.every((b) => b.trim() === "")
+    ? outside.join("\n") : blocks.join("\n");
+}
+
 // Remove comments before joining lines or appending closing delimiters.
 // Neither operation is safe on raw text ending in a line comment.
 function withoutComments(source: string) {
@@ -31,7 +93,7 @@ function withoutComments(source: string) {
 // Keep the false branch in the same statement for both core splitters.
 // Token offsets avoid touching colons or newlines inside string literals.
 export function joinBranches(source: string): string {
-  source = withoutComments(source);
+  source = withoutComments(extractProgram(source.trim()));
   if (!source.includes("?") || !/:[ \t\r]*\n/.test(source)) return source;
   let depth = 0;
   let pending = 0;

@@ -1807,3 +1807,14 @@ refresh = Button("Refresh", @Run(q))` });
   finish("refreshed");
   await vi.waitFor(() => expect(serialize([canvas()])).toContain("refreshed"));
 });
+
+test("prose with an apostrophe before a fenced render or patch keeps a multiline ternary branch", async () => {
+  const { send, canvas, state } = await plugin();
+  const fenced = (program: string) => `Here's the UI (draft:\n\`\`\`openui\n${program}\n\`\`\``;
+  await send({ type: "render", theme: "light",
+    source: fenced('root = Stack([t])\nt = false ? TextContent("yes") :\n  TextContent("no")') });
+  expect(serialize([canvas()])).toContain('"no"');
+  await send({ type: "apply-patch", session: state().session!,
+    source: fenced('t = false ? TextContent("old") :\n  TextContent("patched")') });
+  expect(serialize([canvas()])).toContain('"patched"');
+});

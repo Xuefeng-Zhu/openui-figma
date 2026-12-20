@@ -201,3 +201,20 @@ test("component members remain opaque after indexing, plucking and conditional s
 root = TextContent("[" + [a][0].typeName + "/" + [a,null].typeName + "/" + (true ? a : null).props + "]")`);
   expect(root?.props.text).toBe("[/,/]");
 });
+
+test.each([
+  ["an apostrophe", "Here's the UI:"],
+  ["an unbalanced parenthesis", "Here is the UI (with notes:"],
+  ["a question and a colon", "Want it? Here: the UI"],
+])("prose with %s before a fence keeps a multiline ternary branch", (_, prose) => {
+  const source = `${prose}\n\`\`\`openui\nroot = false ? TextContent("yes") :\n  TextContent("no")\n\`\`\`\nThat's all.`;
+  const batch = evaluateProgram(source);
+  expect(batch.root?.props.text).toBe("no");
+  expect(batch.errors).toEqual([]);
+  for (let at = 1; at < source.length; at++) {
+    const stream = createProgramStream();
+    stream.push(source.slice(0, at));
+    stream.push(source.slice(at));
+    expect(stream.end()).toEqual(batch);
+  }
+});
