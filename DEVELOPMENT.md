@@ -220,15 +220,17 @@ tool descriptors to document available calls in generated prompts.
 
 ### Verification
 
-The a63 follow-up passed typecheck, **228 tests across 11 files**, and the
-build for both manifest entry points. The regression tests cover patch allocation
-recovery, clean validation after reset, assistant form names, deduplicated
-diagnostics, retained streamed text, and native layout and text properties.
-The suite includes **59 Level 1 program fixtures**, **12 Level 2 interaction
-fixtures**, **45 plugin interaction tests**, and all four offline replays. Run Vitest with
+Typecheck, the full test suite and the build for both manifest entry points
+pass locally. The regression tests cover patch allocation recovery, clean
+validation after reset, assistant form names, deduplicated diagnostics,
+retained streamed text, and native layout and text properties. The suite
+includes the **59 Level 1 program fixtures**, the **12 Level 2 interaction
+fixtures**, plugin interaction tests driven through the sandbox message
+handlers, and all four offline replays. Vitest prints the current counts. Run it with
 `npx vitest run --pool=forks --no-file-parallelism`. The GitHub Actions workflow
 uses the same flags with the pinned upstream checkout beside this repository.
 See [GAP_REVIEW.md](GAP_REVIEW.md) for fixed, official-shared and open
-findings and the conservative local estimate of **12/15**. Figma
-Desktop import and layout, the demo recording, live-provider behavior, real-host
-image loading, and hosted CI execution remain unverified.
+findings. The Desktop startup fixes above respond to Desktop behavior, but no
+Desktop version or session is recorded in this repository. Desktop layout, the
+demo recording, live-provider behavior, real-host image loading, and hosted CI
+execution remain unverified.
