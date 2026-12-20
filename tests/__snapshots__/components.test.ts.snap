@@ -120,7 +120,7 @@ exports[`Carousel 1`] = `
     FRAME "Slide 1" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
       FRAME "TextContent · root.0" openuiDescription="One" statementId="root" VERTICAL hugxhug gap=5
         TEXT "Text · One" openuiDescription="One" fill=#19263b Inter/Regular 14px "One"
-    FRAME "Slide 2" fill=#ffffff stroke=#d7e0eb/1 radius=12 VERTICAL hugxhug padding=14,14 gap=10
+    FRAME "Slide 2" fill=#ffffff stroke=#d7e0eb/1 radius=12 hidden VERTICAL hugxhug padding=14,14 gap=10
       FRAME "TextContent · root.1" openuiDescription="Two" statementId="root" VERTICAL hugxhug gap=5
         TEXT "Text · Two" openuiDescription="Two" fill=#19263b Inter/Regular 14px "Two""
 `;

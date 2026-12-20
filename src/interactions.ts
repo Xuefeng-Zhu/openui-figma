@@ -144,6 +144,29 @@ export function prepareInteractions(root: ElementNode, view: RendererView, showF
           actions.set(item, () => view.store.set(key, item.props.value));
         }
       }
+    } else if (typeName === "Accordion") {
+      // Sections start expanded so every body stays reachable for editing.
+      const key = `Accordion/${value.statementId ?? value.componentId ?? path}`;
+      const collapsed = () => {
+        const stored = view.store.get(key);
+        return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string") : [];
+      };
+      props.collapsed = collapsed();
+      for (const item of elements(props.items)) {
+        const id = item.props.value;
+        if (typeof id !== "string") continue;
+        actions.set(item, () => {
+          const current = collapsed();
+          view.store.set(key, current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
+        });
+      }
+    } else if (typeName === "Carousel") {
+      const key = `Carousel/${value.statementId ?? value.componentId ?? path}`;
+      const count = Array.isArray(props.children) ? props.children.length : 0;
+      const stored = view.store.get(key);
+      const current = typeof stored === "number" && stored < count ? stored : 0;
+      props.activeSlide = current;
+      if (count > 1) actions.set(node, () => view.store.set(key, (current + 1) % count));
     } else if (typeof raw.name === "string" && (groups.has(typeName) ||
         ["Input", "TextArea", "DatePicker", "Slider"].includes(typeName))) {
       const name = raw.name;

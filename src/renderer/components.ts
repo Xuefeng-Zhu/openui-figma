@@ -13,6 +13,7 @@ interface ItemState {
   index?: number;
   numbered?: boolean;
   selected?: boolean;
+  expanded?: boolean;
   tableRow?: "heading" | number;
   legend?: boolean;
 }
@@ -478,11 +479,19 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
       ...caption("trigger", { bold: true }, state.selected ? p.accent : p.secondary), ...content,
     ], { ...panel(p, p.raised), padding: 9 });
   },
-  Accordion: ({ render, slot, palette: p }) => render(slot("items"), panel(p)),
-  AccordionItem: ({ render, slot, caption, palette: p }) => render([
-    frame("Header", [label("Chevron", "⌄", p.accent), ...caption("trigger", { bold: true })], row),
-    ...slot("content"),
-  ], { ...panel(p, p.raised), padding: 8 }),
+  Accordion: ({ render, slot, props, palette: p }) => {
+    const collapsed = Array.isArray(props.collapsed) ? props.collapsed : [];
+    return render(slot("items", (item) => ({ expanded: !collapsed.includes(item.props.value) })), panel(p));
+  },
+  AccordionItem: ({ render, slot, caption, state, palette: p }) => {
+    const expanded = state.expanded !== false;
+    const content = slot("content").map((child) => expanded ? child : { ...child, visible: false });
+    const header = frame("Header", [label("Chevron", expanded ? "⌄" : "›", p.accent), ...caption("trigger", { bold: true })], row);
+    const { activate, ...item } = render([header, ...content], { ...panel(p, p.raised), padding: 8 });
+    // Only the header toggles, so selecting body text to edit it keeps the section open.
+    if (activate) item.children[0] = { ...header, activate };
+    return item;
+  },
   Steps: ({ render, slot }) => render(slot("items", (_item, index) => ({ index }))),
   StepsItem: ({ render, caption, state, palette: p }) => render([
     frame("Number", [label("Index", text((state.index ?? 0) + 1), p.onAccent, { size: 11, bold: true })], {
@@ -490,9 +499,23 @@ const builders: Record<DefaultComponent, ComponentBuilder> = {
     }),
     frame("Copy", [...caption("title", { bold: true }), ...caption("details", { size: 12, width: 230 }, p.secondary)], { gap: 4 }),
   ], { ...row, align: "MIN" }),
-  Carousel: ({ render, slot, props, palette: p }) => render(list(props.children).map((slide, i) =>
-    frame(`Slide ${i + 1}`, slot("children", undefined, slide), panel(p, props.variant === "sunk" ? p.raised : p.surface))),
-    { ...row, align: "MIN", gap: 12 }),
+  Carousel: ({ render, slot, props, palette: p }) => {
+    const active = typeof props.activeSlide === "number" ? props.activeSlide : 0;
+    const slides = list(props.children);
+    const { activate, ...carousel } = render(slides.map((slide, i) => ({
+      ...frame(`Slide ${i + 1}`, slot("children", undefined, slide), panel(p, props.variant === "sunk" ? p.raised : p.surface)),
+      visible: i === active,
+    })), { ...row, align: "MIN", gap: 12 });
+    if (activate) {
+      carousel.children.push({
+        ...frame("Next slide", [label("Position", `${active + 1} / ${slides.length} ›`, p.accent)], {
+          ...row, padding: [6, 10], radius: 8, fill: p.raised,
+        }),
+        activate,
+      });
+    }
+    return carousel;
+  },
   Separator: ({ render, props, palette: p }) => render([
     props.orientation === "vertical" ? rect("Rule", 1, 34, p.border) : rect("Rule", 244, 1, p.border),
   ]),

@@ -42,6 +42,8 @@ Acquisition dashboard** to stream a sample without an API key.
 - Interactivity: selecting a button, option, checkbox or tab on canvas runs its action
   (`@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, custom actions); `$state` and form fields are editable
   from the panel; all nine form validation rules with inline errors; Query/Mutation loading, error and retry.
+  Selecting an accordion section's Header layer collapses or expands it, and a carousel's Next slide
+  layer shows the following slide.
   Selecting a follow-up suggestion sends its text with the current form values.
   Select an EditableTable cell to edit it in **Canvas state**, then select **Save Changes** or
   **Reset** on the table. A modal opens from its binding and has a **Close dialog** layer.

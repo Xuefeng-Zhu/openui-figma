@@ -514,3 +514,42 @@ change = Button("Change", Action([@Set($q,"lo"), @Set($s,[7]), @Set($c,{b:true})
     { f: { quality: { value: "lo" }, size: { value: [7] }, extras: { value: { a: true, b: true } } } },
   ]);
 });
+
+test("selecting an accordion header toggles its body and the carousel control advances one slide", async () => {
+  const { send, select, state, canvas } = await plugin();
+  await send({ type: "render", theme: "light", source: `root = Stack([faq, slides])
+faq = Accordion([one, two])
+one = AccordionItem("one", "First", [a])
+two = AccordionItem("two", "Second", [b])
+a = TextContent("Answer A")
+b = TextContent("Answer B")
+slides = Carousel([[s1], [s2], [s3]])
+s1 = TextContent("Slide one")
+s2 = TextContent("Slide two")
+s3 = TextContent("Slide three")` });
+  const header = (item: string) => layer(canvas(), item).children.find(({ name }) => name === "Header") as MockFrame;
+  const shown = (id: string) => layer(canvas(), id).visible;
+  const control = () => layer(canvas(), "slides").children.find(({ name }) => name === "Next slide") as MockFrame;
+  const slides = () => layer(canvas(), "slides").children.filter(({ name }) => name.startsWith("Slide")).map(({ visible }) => visible);
+  const [answerA, slideOne] = [layer(canvas(), "a"), layer(canvas(), "s1")];
+  expect([shown("a"), shown("b")]).toEqual([true, true]);
+  expect(slides()).toEqual([true, false, false]);
+
+  await select(header("one"));
+  expect([shown("a"), shown("b")]).toEqual([false, true]);
+  await select(layer(canvas(), "b"));
+  expect([shown("a"), shown("b")]).toEqual([false, true]);
+  await select(header("one"));
+  expect([shown("a"), shown("b")]).toEqual([true, true]);
+  expect(layer(canvas(), "a")).toBe(answerA);
+
+  await select(control());
+  expect(slides()).toEqual([false, true, false]);
+  await select();
+  await select(control());
+  await select();
+  await select(control());
+  expect(slides()).toEqual([true, false, false]);
+  expect(layer(canvas(), "s1")).toBe(slideOne);
+  expect(state().fields).toEqual([]);
+});
